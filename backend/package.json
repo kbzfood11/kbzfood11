@@ -1,0 +1,21 @@
+{
+  "name": "kbz-foods-backend",
+  "version": "1.0.0",
+  "description": "KBZ Foods B2B Namkeen Ordering & Distribution Backend (Node.js + Express + Firebase)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node src/db/seedScript.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "firebase-admin": "^13.0.2",
+    "jsonwebtoken": "^9.0.2",
+    "uuid": "^11.1.0",
+    "xlsx": "^0.18.5"
+  }
+}

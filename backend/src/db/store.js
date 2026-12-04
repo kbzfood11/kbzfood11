@@ -1,0 +1,135 @@
+const fs = require('fs');
+const path = require('path');
+const { db, isFirebaseEnabled } = require('../config/firebase');
+const { buildSeedData } = require('./seedData');
+
+const DATA_DIR = path.join(process.cwd(), 'data');
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+
+let memoryCache = null;
+
+function ensureLocalDb() {
+  if (memoryCache) return memoryCache;
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(DB_FILE)) {
+    const seed = buildSeedData();
+    fs.writeFileSync(DB_FILE, JSON.stringify(seed, null, 2), 'utf8');
+    memoryCache = seed;
+    return memoryCache;
+  }
+  memoryCache = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  return memoryCache;
+}
+
+function saveLocalDb(data) {
+  memoryCache = data;
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
+}
+
+async function getAll(collection) {
+  if (isFirebaseEnabled && db) {
+    const snap = await db.collection(collection).get();
+    return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+  }
+  const local = ensureLocalDb();
+  return [...(local[collection] || [])];
+}
+
+async function getById(collection, id) {
+  if (isFirebaseEnabled && db) {
+    const doc = await db.collection(collection).doc(id).get();
+    return doc.exists ? { id: doc.id, ...doc.data() } : null;
+  }
+  const local = ensureLocalDb();
+  return (local[collection] || []).find((item) => item.id === id) || null;
+}
+
+async function findOne(collection, predicate) {
+  const items = await getAll(collection);
+  return items.find(predicate) || null;
+}
+
+async function query(collection, predicate) {
+  const items = await getAll(collection);
+  return items.filter(predicate);
+}
+
+async function insert(collection, doc) {
+  if (isFirebaseEnabled && db) {
+    await db.collection(collection).doc(doc.id).set(doc);
+    return doc;
+  }
+  const local = ensureLocalDb();
+  if (!local[collection]) local[collection] = [];
+  local[collection].push(doc);
+  saveLocalDb(local);
+  return doc;
+}
+
+async function update(collection, id, patch) {
+  if (isFirebaseEnabled && db) {
+    const ref = db.collection(collection).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return null;
+    const updated = { ...snap.data(), ...patch, id };
+    await ref.set(updated, { merge: true });
+    return updated;
+  }
+  const local = ensureLocalDb();
+  const list = local[collection] || [];
+  const idx = list.findIndex((item) => item.id === id);
+  if (idx === -1) return null;
+  list[idx] = { ...list[idx], ...patch, id };
+  saveLocalDb(local);
+  return list[idx];
+}
+
+async function remove(collection, id) {
+  if (isFirebaseEnabled && db) {
+    await db.collection(collection).doc(id).delete();
+    return true;
+  }
+  const local = ensureLocalDb();
+  local[collection] = (local[collection] || []).filter((item) => item.id !== id);
+  saveLocalDb(local);
+  return true;
+}
+
+async function seedAll(force = false) {
+  const seed = buildSeedData();
+  if (isFirebaseEnabled && db) {
+    for (const col of ['users', 'products', 'orders', 'notifications']) {
+      const snap = await db.collection(col).limit(1).get();
+      if (snap.empty || force) {
+        const batch = db.batch();
+        for (const item of seed[col]) {
+          batch.set(db.collection(col).doc(item.id), item);
+        }
+        await batch.commit();
+      }
+    }
+    return { mode: 'firebase', seeded: true };
+  }
+  if (force || !fs.existsSync(DB_FILE)) {
+    saveLocalDb(seed);
+  } else {
+    ensureLocalDb();
+  }
+  return { mode: 'local', seeded: true };
+}
+
+module.exports = {
+  getAll,
+  getById,
+  findOne,
+  query,
+  insert,
+  update,
+  remove,
+  seedAll,
+};

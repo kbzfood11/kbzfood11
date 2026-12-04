@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment & Firebase Secrets
+.env
+**/.env
+*.local
+serviceAccountKey.json
+**/serviceAccountKey.json
+
+# Expo & Build Outputs
+.expo/
+**/.expo/
+dist/
+**/dist/
+dist-web-check/
+web-build/
+*.tsbuildinfo
+
+# Local MVP runtime database (re-created automatically via seed)
+backend/data/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.log

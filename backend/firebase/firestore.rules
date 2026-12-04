@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || userDoc().role == 'distributor');
+      allow create: if isSignedIn() && request.auth.uid == userId;
+      allow update: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /products/{productId} {
+      allow read: if isSignedIn();
+      allow write: if false; // Managed by backend / admin SDK
+    }
+
+    match /orders/{orderId} {
+      allow read: if isSignedIn() && (
+        resource.data.retailerId == request.auth.uid ||
+        resource.data.distributorId == request.auth.uid
+      );
+      allow create: if isSignedIn() && userDoc().role == 'retailer' && request.resource.data.retailerId == request.auth.uid;
+      allow update: if isSignedIn() && (
+        resource.data.distributorId == request.auth.uid ||
+        (resource.data.retailerId == request.auth.uid && resource.data.status == 'pending')
+      );
+    }
+
+    match /notifications/{notifId} {
+      allow read, update: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+      allow create: if isSignedIn();
+    }
+  }
+}

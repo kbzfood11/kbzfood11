@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "KBZ Foods",
+    "slug": "kbz-foods-b2b",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/kbz-logo.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/images/kbz-logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FAF7F2"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/kbz-logo.png",
+        "backgroundColor": "#6B0F1A"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/images/kbz-logo.png"
+    }
+  }
+}
