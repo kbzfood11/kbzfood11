@@ -15,15 +15,15 @@ import { COLORS, RADIUS, SHADOWS } from '../../theme/tokens';
 import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
 import { Product } from '../../types';
-import { getProductImage } from '../../assets/productImages';
+import { getProductImageSource } from '../../assets/productImages';
 import { EmptyState, FadeInView, formatINR, ScaleButton } from '../../components/LuxuryUI';
 
 const MRP_FILTERS = ['All', '5', '10', '20', '50'];
-const CATEGORIES = ['All', 'Bhujia & Sev', 'Mixtures', 'Dal & Nuts'];
 
 export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart }) => {
   const { token, cart, cartSummary, updateCartItem } = useApp();
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<string[]>(['All', 'Bhujia & Sev', 'Mixtures', 'Dal & Nuts']);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedMrp, setSelectedMrp] = useState('All');
@@ -36,8 +36,16 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
       if (!token) return;
       setLoading(true);
       try {
-        const res = await api.getProducts(token);
-        if (active) setProducts(res.products);
+        const [prodRes, catRes] = await Promise.all([
+          api.getProducts(token),
+          api.getCategories(token, true).catch(() => ({ categories: [] })),
+        ]);
+        if (active) {
+          setProducts(prodRes.products);
+          if (catRes.categories && catRes.categories.length > 0) {
+            setCategories(['All', ...catRes.categories.map((c: any) => c.name)]);
+          }
+        }
       } catch (e) {
         console.warn(e);
       } finally {
@@ -142,7 +150,7 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}
         >
-          {CATEGORIES.map((cat) => {
+          {categories.map((cat) => {
             const active = selectedCategory === cat;
             return (
               <TouchableOpacity
@@ -197,7 +205,7 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
                   >
                     <View style={styles.imgBox}>
                       <Image
-                        source={getProductImage(item.imageKey)}
+                        source={getProductImageSource(item)}
                         style={styles.skuImg}
                         resizeMode="cover"
                       />
@@ -335,7 +343,7 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
               <Image
-                source={getProductImage(detailProduct.imageKey)}
+                source={getProductImageSource(detailProduct)}
                 style={styles.modalImg}
                 resizeMode="cover"
               />

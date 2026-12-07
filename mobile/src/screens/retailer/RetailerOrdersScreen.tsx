@@ -24,21 +24,36 @@ import {
   ScaleButton,
   StatusBadge,
 } from '../../components/LuxuryUI';
+import { DateFilterValue, DateRangeFilterBar } from '../../components/DateRangeFilterBar';
+import { downloadRemoteFile } from '../../utils/downloadFile';
 
 export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart }) => {
   const { token, reorderFromPastOrder } = useApp();
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [filter, setFilter] = useState<'all' | 'active' | 'past'>('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({
+    mode: 'all',
+    date: '',
+    startDate: '',
+    endDate: '',
+    sort: 'newest',
+  });
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!token) return;
     try {
       const [ordRes, prodRes] = await Promise.all([
-        api.getOrders(token, 'all'),
+        api.getOrders(token, 'all', '', {
+          date: dateFilter.mode === 'specific' ? dateFilter.date : '',
+          startDate: dateFilter.mode === 'range' ? dateFilter.startDate : '',
+          endDate: dateFilter.mode === 'range' ? dateFilter.endDate : '',
+          sort: dateFilter.sort || 'newest',
+        }),
         api.getProducts(token),
       ]);
       setOrders(ordRes.orders);
@@ -52,7 +67,7 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
       setLoading(false);
       setRefreshing(false);
     }
-  }, [token]);
+  }, [token, dateFilter]);
 
   useEffect(() => {
     loadData();
@@ -78,6 +93,20 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
       totalPackets: valid.reduce((s, o) => s + o.totalPackets, 0),
     };
   }, [orders]);
+
+  const handleDownloadInvoice = async (order: Order) => {
+    if (!token) return;
+    setDownloadingPdfId(order.id);
+    try {
+      const url = api.getOrderInvoicePdfUrl(token, order.id);
+      await downloadRemoteFile(url, `KBZ-Invoice-${order.orderNumber}.pdf`);
+    } catch (e: any) {
+      if (Platform.OS === 'web') window.alert(e.message);
+      else Alert.alert('Invoice Error', e.message);
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
 
   const handleCancelOrder = async (order: Order) => {
     if (!token) return;
@@ -162,6 +191,8 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
             );
           })}
         </View>
+
+        <DateRangeFilterBar value={dateFilter} onChange={setDateFilter} />
 
         {loading ? (
           <View style={styles.loaderBox}>
@@ -280,6 +311,20 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
                     </TouchableOpacity>
 
                     <View style={styles.rightBtns}>
+                      <TouchableOpacity
+                        style={styles.pdfBtn}
+                        disabled={downloadingPdfId === ord.id}
+                        onPress={() => handleDownloadInvoice(ord)}
+                      >
+                        {downloadingPdfId === ord.id ? (
+                          <ActivityIndicator size="small" color={COLORS.maroon} />
+                        ) : (
+                          <>
+                            <Ionicons name="document-text-outline" size={14} color={COLORS.maroon} />
+                            <Text style={styles.pdfBtnText}>Invoice PDF</Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
                       {ord.status === 'pending' && (
                         <TouchableOpacity
                           style={styles.cancelBtn}
@@ -427,7 +472,19 @@ const styles = StyleSheet.create({
   },
   detailToggle: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   detailToggleText: { fontSize: 12.5, fontWeight: '700', color: COLORS.inkSecondary },
-  rightBtns: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rightBtns: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' },
+  pdfBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.goldSoft,
+    borderWidth: 1,
+    borderColor: COLORS.gold,
+  },
+  pdfBtnText: { fontSize: 11.5, fontWeight: '800', color: COLORS.maroonDeep },
   cancelBtn: {
     paddingHorizontal: 12,
     paddingVertical: 7,

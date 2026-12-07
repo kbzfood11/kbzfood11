@@ -1,28 +1,31 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import * as FileSystem from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/tokens';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
 import { DistributorAnalytics } from '../../types';
 import { FadeInView, formatINR, ScaleButton } from '../../components/LuxuryUI';
+import {
+  DateFilterValue,
+  DateRangeFilterBar,
+  getTodayKey,
+} from '../../components/DateRangeFilterBar';
+import { downloadRemoteFile } from '../../utils/downloadFile';
 
 const RANGES = [
   { key: 'today', label: 'Today' },
   { key: '7d', label: '7 Days' },
   { key: '30d', label: '30 Days' },
   { key: 'all', label: 'All Time' },
+  { key: 'custom', label: 'Custom / Date' },
 ];
 
 const EXPORT_STATUSES = [
@@ -34,24 +37,42 @@ const EXPORT_STATUSES = [
 export const DistributorReportsScreen: React.FC = () => {
   const { token, user, logout } = useApp();
   const [range, setRange] = useState('30d');
+  const [customDate, setCustomDate] = useState<DateFilterValue>({
+    mode: 'specific',
+    date: getTodayKey(0),
+    startDate: getTodayKey(-7),
+    endDate: getTodayKey(0),
+  });
   const [exportStatus, setExportStatus] = useState('all');
   const [analytics, setAnalytics] = useState<DistributorAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState<'csv' | 'xlsx' | null>(null);
   const [downloadMsg, setDownloadMsg] = useState('');
 
+  const activeDateParams =
+    range === 'custom'
+      ? {
+          date: customDate.mode === 'specific' ? customDate.date : '',
+          startDate: customDate.mode === 'range' ? customDate.startDate : '',
+          endDate: customDate.mode === 'range' ? customDate.endDate : '',
+        }
+      : { date: '', startDate: '', endDate: '' };
+
   const loadAnalytics = useCallback(async () => {
     if (!token) return;
     setLoading(true);
     try {
-      const data = await api.getDistributorAnalytics(token, range);
+      const data = await api.getDistributorAnalytics(token, {
+        range,
+        ...activeDateParams,
+      });
       setAnalytics(data);
     } catch (e) {
       console.warn(e);
     } finally {
       setLoading(false);
     }
-  }, [token, range]);
+  }, [token, range, customDate]);
 
   useEffect(() => {
     loadAnalytics();
@@ -61,35 +82,13 @@ export const DistributorReportsScreen: React.FC = () => {
     if (!token) return;
     setDownloading(format);
     setDownloadMsg('');
-    const url = api.getReportDownloadUrl(token, format, range, exportStatus);
+    const url = api.getReportDownloadUrl(token, format, range, exportStatus, activeDateParams);
     const ext = format === 'xlsx' ? 'xlsx' : 'csv';
     const fileName = `KBZ-Foods-Orders-Report-${new Date().toISOString().slice(0, 10)}.${ext}`;
 
     try {
-      if (Platform.OS === 'web') {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error('Failed to generate report');
-        const blob = await res.blob();
-        const objUrl = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = objUrl;
-        link.download = fileName;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(objUrl);
-        setDownloadMsg(`Downloaded ${fileName}`);
-      } else {
-        const localUri = `${FileSystem.documentDirectory}${fileName}`;
-        const result = await FileSystem.downloadAsync(url, localUri);
-        const canShare = await Sharing.isAvailableAsync();
-        if (canShare) {
-          await Sharing.shareAsync(result.uri);
-        } else {
-          Alert.alert('Report Saved', `Saved to ${result.uri}`);
-        }
-        setDownloadMsg(`Exported ${fileName}`);
-      }
+      const msg = await downloadRemoteFile(url, fileName);
+      setDownloadMsg(msg);
     } catch (err: any) {
       setDownloadMsg(err.message || 'Export failed');
     } finally {
@@ -103,7 +102,11 @@ export const DistributorReportsScreen: React.FC = () => {
     <View style={styles.root}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Date Range Pills */}
-        <View style={styles.rangeRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.rangeRow}
+        >
           {RANGES.map((r) => {
             const active = range === r.key;
             return (
@@ -116,7 +119,21 @@ export const DistributorReportsScreen: React.FC = () => {
               </TouchableOpacity>
             );
           })}
-        </View>
+        </ScrollView>
+
+        {range === 'custom' && (
+          <DateRangeFilterBar
+            value={customDate}
+            onChange={(next) =>
+              setCustomDate({
+                ...next,
+                mode: next.mode === 'all' ? 'specific' : next.mode,
+              })
+            }
+            showSort={false}
+            hideAllOption
+          />
+        )}
 
         {loading || !analytics ? (
           <View style={styles.loaderBox}>
@@ -287,9 +304,9 @@ export const DistributorReportsScreen: React.FC = () => {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.bg },
   scroll: { padding: 16, paddingBottom: 40, maxWidth: 860, width: '100%', alignSelf: 'center' },
-  rangeRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
+  rangeRow: { flexDirection: 'row', gap: 8, paddingBottom: 14 },
   rangePill: {
-    flex: 1,
+    paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.surface,

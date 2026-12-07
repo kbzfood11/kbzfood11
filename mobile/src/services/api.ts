@@ -85,15 +85,30 @@ export const api = {
     return request<{ products: any[] }>(`/products${suffix}`, { token });
   },
 
+  getCategories: (token: string, homeOnly = true) =>
+    request<{ categories: any[] }>(`/categories?homeOnly=${homeOnly ? 'true' : 'false'}`, { token }),
+
   placeOrder: (token: string, payload: any) =>
     request<{ order: any }>('/orders', { method: 'POST', token, body: payload }),
 
-  getOrders: (token: string, status = 'all', retailerId = '') => {
+  getOrders: (
+    token: string,
+    status = 'all',
+    retailerId = '',
+    filters?: { date?: string; startDate?: string; endDate?: string; sort?: string }
+  ) => {
     const qs = new URLSearchParams();
     if (status) qs.set('status', status);
     if (retailerId) qs.set('retailerId', retailerId);
+    if (filters?.date) qs.set('date', filters.date);
+    if (filters?.startDate) qs.set('startDate', filters.startDate);
+    if (filters?.endDate) qs.set('endDate', filters.endDate);
+    if (filters?.sort) qs.set('sort', filters.sort);
     return request<{ orders: any[] }>(`/orders?${qs.toString()}`, { token });
   },
+
+  getOrderInvoicePdfUrl: (token: string, orderId: string) =>
+    `${API_BASE_URL}/orders/${orderId}/invoice?token=${encodeURIComponent(token)}`,
 
   updateOrderStatus: (
     token: string,
@@ -116,8 +131,18 @@ export const api = {
   getAssignedRetailers: (token: string) =>
     request<{ retailers: any[] }>('/distributor/retailers', { token }),
 
-  getDistributorAnalytics: (token: string, range = '30d') =>
-    request<any>(`/distributor/analytics?range=${range}`, { token }),
+  getDistributorAnalytics: (
+    token: string,
+    params: { range?: string; date?: string; startDate?: string; endDate?: string } | string = '30d'
+  ) => {
+    const opts = typeof params === 'string' ? { range: params } : params;
+    const qs = new URLSearchParams();
+    if (opts.range) qs.set('range', opts.range);
+    if (opts.date) qs.set('date', opts.date);
+    if (opts.startDate) qs.set('startDate', opts.startDate);
+    if (opts.endDate) qs.set('endDate', opts.endDate);
+    return request<any>(`/distributor/analytics?${qs.toString()}`, { token });
+  },
 
   getNotifications: (token: string) =>
     request<{ notifications: any[]; unreadCount: number }>('/notifications', { token }),
@@ -128,6 +153,22 @@ export const api = {
   markAllNotificationsRead: (token: string) =>
     request<{ updated: number }>('/notifications/read-all', { method: 'PATCH', token }),
 
-  getReportDownloadUrl: (token: string, format: 'csv' | 'xlsx', range = 'all', status = 'all') =>
-    `${API_BASE_URL}/reports/export?format=${format}&range=${range}&status=${status}&token=${encodeURIComponent(token)}`,
+  getReportDownloadUrl: (
+    token: string,
+    format: 'csv' | 'xlsx',
+    range = 'all',
+    status = 'all',
+    dateParams?: { date?: string; startDate?: string; endDate?: string }
+  ) => {
+    const qs = new URLSearchParams({
+      format,
+      range,
+      status,
+      token,
+    });
+    if (dateParams?.date) qs.set('date', dateParams.date);
+    if (dateParams?.startDate) qs.set('startDate', dateParams.startDate);
+    if (dateParams?.endDate) qs.set('endDate', dateParams.endDate);
+    return `${API_BASE_URL}/reports/export?${qs.toString()}`;
+  },
 };

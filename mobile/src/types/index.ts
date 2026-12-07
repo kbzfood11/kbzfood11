@@ -50,11 +50,24 @@ export interface Product {
   gstPercent: number;
   hsnCode: string;
   badge: string;
+  tags?: string[];
   imageKey: string;
+  imageUrl?: string;
   spiceLevel: string;
   shelfLifeMonths: number;
   inStock: boolean;
   description: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  bannerTag: string;
+  showOnHome: boolean;
+  displayOrder: number;
+  productCount: number;
 }
 
 export interface CartItem {

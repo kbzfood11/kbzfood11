@@ -14,7 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/tokens';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
-import { getProductImage } from '../../assets/productImages';
+import { getProductImageSource } from '../../assets/productImages';
 import { EmptyState, FadeInView, formatINR, ScaleButton } from '../../components/LuxuryUI';
 import { Order, SavedAddress } from '../../types';
 
@@ -219,7 +219,7 @@ export const CartCheckoutScreen: React.FC<{
           return (
             <View key={product.id} style={styles.cartRow}>
               <Image
-                source={getProductImage(product.imageKey)}
+                source={getProductImageSource(product)}
                 style={styles.cartImg}
                 resizeMode="cover"
               />

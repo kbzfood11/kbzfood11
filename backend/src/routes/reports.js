@@ -2,23 +2,9 @@ const express = require('express');
 const XLSX = require('xlsx');
 const store = require('../db/store');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { matchesDateFilter } = require('../utils/dateFilter');
 
 const router = express.Router();
-
-function isWithinRange(dateIso, range) {
-  if (!range || range === 'all') return true;
-  const created = new Date(dateIso).getTime();
-  const now = Date.now();
-  const dayMs = 24 * 60 * 60 * 1000;
-  if (range === 'today') {
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    return created >= startOfToday.getTime();
-  }
-  if (range === '7d') return created >= now - 7 * dayMs;
-  if (range === '30d') return created >= now - 30 * dayMs;
-  return true;
-}
 
 function escapeCsvCell(value) {
   const str = String(value ?? '');
@@ -28,13 +14,22 @@ function escapeCsvCell(value) {
   return str;
 }
 
-// GET /api/reports/export?format=csv|xlsx&range=today|7d|30d|all&status=all|...
+// GET /api/reports/export?format=csv|xlsx&range=today|7d|30d|all&date=...&startDate=...&endDate=...&status=all|...
 router.get('/export', authenticate, requireRole('distributor'), async (req, res) => {
   try {
-    const { format = 'csv', range = 'all', status = 'all' } = req.query;
+    const {
+      format = 'csv',
+      range = 'all',
+      date = '',
+      startDate = '',
+      endDate = '',
+      status = 'all',
+    } = req.query;
     let orders = await store.query('orders', (o) => o.distributorId === req.user.id);
 
-    orders = orders.filter((o) => isWithinRange(o.createdAt, range));
+    orders = orders.filter((o) =>
+      matchesDateFilter(o.createdAt, { range, date, startDate, endDate })
+    );
     if (status && status !== 'all') {
       orders = orders.filter((o) => o.status === status);
     }

@@ -106,7 +106,6 @@ export const StatusBadge: React.FC<{ status: OrderStatus | string }> = ({ status
 const TRACK_STEPS: Array<{ key: OrderStatus; label: string; short: string }> = [
   { key: 'pending', label: 'Order Placed', short: 'Placed' },
   { key: 'accepted', label: 'Accepted', short: 'Accepted' },
-  { key: 'packed', label: 'Packed & Billed', short: 'Packed' },
   { key: 'out_for_delivery', label: 'Out for Delivery', short: 'Transit' },
   { key: 'delivered', label: 'Delivered', short: 'Delivered' },
 ];
@@ -152,7 +151,8 @@ export const OrderTimelineStepper: React.FC<{ status: OrderStatus }> = ({ status
     );
   }
 
-  const currentIdx = TRACK_STEPS.findIndex((s) => s.key === status);
+  const normalizedStatus: OrderStatus = status === 'packed' ? 'accepted' : status;
+  const currentIdx = TRACK_STEPS.findIndex((s) => s.key === normalizedStatus);
 
   return (
     <View style={styles.stepperWrap}>

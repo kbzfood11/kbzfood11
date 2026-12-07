@@ -2,13 +2,15 @@ const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const store = require('../db/store');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { matchesDateFilter } = require('../utils/dateFilter');
+const { generateOrderInvoicePdf } = require('../utils/invoicePdf');
 
 const router = express.Router();
 
 const ALLOWED_TRANSITIONS = {
   pending: ['accepted', 'rejected'],
-  accepted: ['packed', 'rejected'],
-  packed: ['out_for_delivery'],
+  accepted: ['out_for_delivery', 'rejected'],
+  packed: ['out_for_delivery'], // legacy compatibility
   out_for_delivery: ['delivered'],
   delivered: [],
   rejected: [],
@@ -18,7 +20,6 @@ const ALLOWED_TRANSITIONS = {
 const STATUS_LABELS = {
   pending: 'Order Placed',
   accepted: 'Accepted by Distributor',
-  packed: 'Packed & Dispatched',
   out_for_delivery: 'Out for Delivery',
   delivered: 'Delivered',
   rejected: 'Rejected',
@@ -159,7 +160,14 @@ router.post('/', authenticate, requireRole('retailer'), async (req, res) => {
 // GET /api/orders
 router.get('/', authenticate, async (req, res) => {
   try {
-    const { status = 'all', retailerId = '' } = req.query;
+    const {
+      status = 'all',
+      retailerId = '',
+      date = '',
+      startDate = '',
+      endDate = '',
+      sort = 'newest',
+    } = req.query;
     let orders = await store.getAll('orders');
 
     if (req.user.role === 'retailer') {
@@ -181,10 +189,48 @@ router.get('/', authenticate, async (req, res) => {
       }
     }
 
-    orders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    if (date || startDate || endDate) {
+      orders = orders.filter((o) =>
+        matchesDateFilter(o.createdAt, { range: 'all', date, startDate, endDate })
+      );
+    }
+
+    if (sort === 'oldest') {
+      orders.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    } else if (sort === 'amount_desc') {
+      orders.sort((a, b) => b.grandTotal - a.grandTotal);
+    } else if (sort === 'amount_asc') {
+      orders.sort((a, b) => a.grandTotal - b.grandTotal);
+    } else {
+      orders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }
     return res.json({ orders });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load orders', details: err.message });
+  }
+});
+
+// GET /api/orders/:id/invoice (Download PDF Invoice)
+router.get('/:id/invoice', authenticate, async (req, res) => {
+  try {
+    const order = await store.getById('orders', req.params.id);
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+    if (
+      (req.user.role === 'retailer' && order.retailerId !== req.user.id) ||
+      (req.user.role === 'distributor' && order.distributorId !== req.user.id)
+    ) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const distributor = order.distributorId
+      ? await store.getById('users', order.distributorId)
+      : null;
+
+    return generateOrderInvoicePdf(order, distributor, res);
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to generate invoice PDF', details: err.message });
   }
 });
 

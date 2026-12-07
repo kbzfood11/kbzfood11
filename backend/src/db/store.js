@@ -8,6 +8,35 @@ const DB_FILE = path.join(DATA_DIR, 'db.json');
 
 let memoryCache = null;
 
+function mergeMissingSeedRecords(local) {
+  const seed = buildSeedData();
+  let changed = false;
+
+  for (const col of ['users', 'categories', 'products', 'orders', 'notifications']) {
+    if (!Array.isArray(local[col])) {
+      local[col] = [];
+      changed = true;
+    }
+    const existingIds = new Set(local[col].map((item) => item.id));
+    for (const item of seed[col] || []) {
+      if (!existingIds.has(item.id)) {
+        local[col].push(item);
+        changed = true;
+      }
+    }
+  }
+
+  // Backfill state on legacy users if missing
+  for (const u of local.users) {
+    if (!u.state && u.addresses && u.addresses[0] && u.addresses[0].state) {
+      u.state = u.addresses[0].state;
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
 function ensureLocalDb() {
   if (memoryCache) return memoryCache;
   if (!fs.existsSync(DATA_DIR)) {
@@ -20,6 +49,9 @@ function ensureLocalDb() {
     return memoryCache;
   }
   memoryCache = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  if (mergeMissingSeedRecords(memoryCache)) {
+    fs.writeFileSync(DB_FILE, JSON.stringify(memoryCache, null, 2), 'utf8');
+  }
   return memoryCache;
 }
 
@@ -103,7 +135,7 @@ async function remove(collection, id) {
 async function seedAll(force = false) {
   const seed = buildSeedData();
   if (isFirebaseEnabled && db) {
-    for (const col of ['users', 'products', 'orders', 'notifications']) {
+    for (const col of ['users', 'categories', 'products', 'orders', 'notifications']) {
       const snap = await db.collection(col).limit(1).get();
       if (snap.empty || force) {
         const batch = db.batch();

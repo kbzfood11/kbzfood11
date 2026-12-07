@@ -1,23 +1,9 @@
 const express = require('express');
 const store = require('../db/store');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { matchesDateFilter } = require('../utils/dateFilter');
 
 const router = express.Router();
-
-function isWithinRange(dateIso, range) {
-  if (!range || range === 'all') return true;
-  const created = new Date(dateIso).getTime();
-  const now = Date.now();
-  const dayMs = 24 * 60 * 60 * 1000;
-  if (range === 'today') {
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    return created >= startOfToday.getTime();
-  }
-  if (range === '7d') return created >= now - 7 * dayMs;
-  if (range === '30d') return created >= now - 30 * dayMs;
-  return true;
-}
 
 // GET /api/distributor/retailers
 router.get('/retailers', authenticate, requireRole('distributor'), async (req, res) => {
@@ -51,12 +37,14 @@ router.get('/retailers', authenticate, requireRole('distributor'), async (req, r
   }
 });
 
-// GET /api/distributor/analytics?range=all|today|7d|30d
+// GET /api/distributor/analytics?range=all|today|7d|30d&date=YYYY-MM-DD&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
 router.get('/analytics', authenticate, requireRole('distributor'), async (req, res) => {
   try {
-    const { range = '30d' } = req.query;
+    const { range = '30d', date = '', startDate = '', endDate = '' } = req.query;
     const allOrders = await store.query('orders', (o) => o.distributorId === req.user.id);
-    const orders = allOrders.filter((o) => isWithinRange(o.createdAt, range));
+    const orders = allOrders.filter((o) =>
+      matchesDateFilter(o.createdAt, { range, date, startDate, endDate })
+    );
     const users = await store.getAll('users');
     const assignedRetailers = users.filter(
       (u) => u.role === 'retailer' && (u.assignedDistributorId === req.user.id || !u.assignedDistributorId)

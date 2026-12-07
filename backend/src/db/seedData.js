@@ -8,8 +8,23 @@ function daysAgo(days, hoursOffset = 10) {
 
 function buildSeedData() {
   const passwordHash = bcrypt.hashSync('kbz123', 10);
+  const adminPasswordHash = bcrypt.hashSync('kbzadmin123', 10);
 
   const users = [
+    {
+      id: 'admin-1',
+      email: 'admin@kbzfoods.com',
+      passwordHash: adminPasswordHash,
+      role: 'super_admin',
+      ownerName: 'KBZ Corporate HQ',
+      shopName: 'KBZ Foods India Pvt. Ltd.',
+      phone: '+91 22 4090 8800',
+      gstin: '27AAACK9901H1Z9',
+      zone: 'Pan-India HQ',
+      state: 'Maharashtra',
+      addresses: [],
+      createdAt: daysAgo(180),
+    },
     {
       id: 'dist-1',
       email: 'distributor@kbzfoods.com',
@@ -20,6 +35,7 @@ function buildSeedData() {
       phone: '+91 98201 44510',
       gstin: '27AAACM4421K1Z5',
       zone: 'Central & West Mumbai Zone',
+      state: 'Maharashtra',
       vehicleInfo: 'MH-02-BZ-8842 (Tata Ace Gold)',
       addresses: [
         {
@@ -36,6 +52,90 @@ function buildSeedData() {
         },
       ],
       createdAt: daysAgo(90),
+    },
+    {
+      id: 'dist-2',
+      email: 'gujarat.dist@kbzfoods.com',
+      passwordHash,
+      role: 'distributor',
+      ownerName: 'Harshad Shah',
+      shopName: 'Saurashtra Spice & Snacks Agency',
+      phone: '+91 98250 61204',
+      gstin: '24AAACS5120L1Z2',
+      zone: 'Rajkot & Ahmedabad Corridor',
+      state: 'Gujarat',
+      vehicleInfo: 'GJ-03-BT-4190 (Bolero Pik-Up)',
+      addresses: [
+        {
+          id: 'addr-dist-2',
+          label: 'Address 1 - Rajkot Hub',
+          contactName: 'Harshad Shah',
+          phone: '+91 98250 61204',
+          line1: 'Marketing Yard Plot 22, Gondal Road',
+          line2: 'Near Transport Nagar',
+          city: 'Rajkot',
+          state: 'Gujarat',
+          pincode: '360004',
+          isDefault: true,
+        },
+      ],
+      createdAt: daysAgo(85),
+    },
+    {
+      id: 'dist-3',
+      email: 'delhi.dist@kbzfoods.com',
+      passwordHash,
+      role: 'distributor',
+      ownerName: 'Anil Malhotra',
+      shopName: 'Capital Heritage Distributors',
+      phone: '+91 98110 73291',
+      gstin: '07AAACC8832M1Z6',
+      zone: 'Delhi NCR & Gurugram',
+      state: 'Delhi',
+      vehicleInfo: 'DL-1L-AG-7712 (Eicher Pro)',
+      addresses: [
+        {
+          id: 'addr-dist-3',
+          label: 'Address 1 - Lawrence Road Depot',
+          contactName: 'Anil Malhotra',
+          phone: '+91 98110 73291',
+          line1: 'B-44 Industrial Area, Lawrence Road',
+          line2: 'Keshav Puram',
+          city: 'New Delhi',
+          state: 'Delhi',
+          pincode: '110035',
+          isDefault: true,
+        },
+      ],
+      createdAt: daysAgo(80),
+    },
+    {
+      id: 'dist-4',
+      email: 'jaipur.dist@kbzfoods.com',
+      passwordHash,
+      role: 'distributor',
+      ownerName: 'Mahendra Rathore',
+      shopName: 'Rajputana Royal Supply Co.',
+      phone: '+91 98290 54118',
+      gstin: '08AAACR3104N1Z8',
+      zone: 'Jaipur & Bikaner Belt',
+      state: 'Rajasthan',
+      vehicleInfo: 'RJ-14-GC-2291 (Dost Express)',
+      addresses: [
+        {
+          id: 'addr-dist-4',
+          label: 'Address 1 - Vishwakarma Depot',
+          contactName: 'Mahendra Rathore',
+          phone: '+91 98290 54118',
+          line1: 'Road No. 9, VKI Industrial Area',
+          line2: 'Sikar Road',
+          city: 'Jaipur',
+          state: 'Rajasthan',
+          pincode: '302013',
+          isDefault: true,
+        },
+      ],
+      createdAt: daysAgo(75),
     },
     {
       id: 'ret-1',
@@ -144,6 +244,155 @@ function buildSeedData() {
         },
       ],
       createdAt: daysAgo(30),
+    },
+    {
+      id: 'ret-4',
+      email: 'rajkot.mart@kbzfoods.com',
+      passwordHash,
+      role: 'retailer',
+      ownerName: 'Bhavesh Kotecha',
+      shopName: 'Kotecha Royal Supermarket',
+      phone: '+91 98791 22410',
+      gstin: '24AABCK1142D1Z7',
+      zone: 'Kalawad Road, Rajkot',
+      state: 'Gujarat',
+      assignedDistributorId: 'dist-2',
+      creditLimit: 90000,
+      addresses: [
+        {
+          id: 'addr-ret4-1',
+          label: 'Address 1 - Kalawad Showroom',
+          contactName: 'Bhavesh Kotecha',
+          phone: '+91 98791 22410',
+          line1: 'Ground Floor, Crystal Mall Corner, Kalawad Road',
+          line2: 'Near KKV Hall',
+          city: 'Rajkot',
+          state: 'Gujarat',
+          pincode: '360005',
+          isDefault: true,
+        },
+      ],
+      createdAt: daysAgo(40),
+    },
+    {
+      id: 'ret-5',
+      email: 'ahmedabad.bazar@kbzfoods.com',
+      passwordHash,
+      role: 'retailer',
+      ownerName: 'Nitin Desai',
+      shopName: 'Navrangpura Food Plaza',
+      phone: '+91 98982 34012',
+      gstin: '24AABCN8841E1Z3',
+      zone: 'Navrangpura, Ahmedabad',
+      state: 'Gujarat',
+      assignedDistributorId: 'dist-2',
+      creditLimit: 80000,
+      addresses: [
+        {
+          id: 'addr-ret5-1',
+          label: 'Address 1 - CG Road Counter',
+          contactName: 'Nitin Desai',
+          phone: '+91 98982 34012',
+          line1: '18 Swastik Society, CG Road',
+          line2: 'Navrangpura',
+          city: 'Ahmedabad',
+          state: 'Gujarat',
+          pincode: '380009',
+          isDefault: true,
+        },
+      ],
+      createdAt: daysAgo(35),
+    },
+    {
+      id: 'ret-6',
+      email: 'delhi.grocers@kbzfoods.com',
+      passwordHash,
+      role: 'retailer',
+      ownerName: 'Rohan Khanna',
+      shopName: 'Khanna Heritage Grocers',
+      phone: '+91 98103 99241',
+      gstin: '07AAACK5490P1Z5',
+      zone: 'Rajouri Garden, New Delhi',
+      state: 'Delhi',
+      assignedDistributorId: 'dist-3',
+      creditLimit: 110000,
+      addresses: [
+        {
+          id: 'addr-ret6-1',
+          label: 'Address 1 - Main Market',
+          contactName: 'Rohan Khanna',
+          phone: '+91 98103 99241',
+          line1: 'J-14 Main Market, Rajouri Garden',
+          line2: 'Near Metro Gate 2',
+          city: 'New Delhi',
+          state: 'Delhi',
+          pincode: '110027',
+          isDefault: true,
+        },
+      ],
+      createdAt: daysAgo(32),
+    },
+    {
+      id: 'ret-7',
+      email: 'jaipur.bhandar@kbzfoods.com',
+      passwordHash,
+      role: 'retailer',
+      ownerName: 'Gopal Khandelwal',
+      shopName: 'Johari Namkeen & Kirana',
+      phone: '+91 98281 67320',
+      gstin: '08AABCJ6612R1Z2',
+      zone: 'MI Road, Jaipur',
+      state: 'Rajasthan',
+      assignedDistributorId: 'dist-4',
+      creditLimit: 70000,
+      addresses: [
+        {
+          id: 'addr-ret7-1',
+          label: 'Address 1 - MI Road Shop',
+          contactName: 'Gopal Khandelwal',
+          phone: '+91 98281 67320',
+          line1: 'Shop 7, Panch Batti Crossing, MI Road',
+          line2: 'Pink City',
+          city: 'Jaipur',
+          state: 'Rajasthan',
+          pincode: '302001',
+          isDefault: true,
+        },
+      ],
+      createdAt: daysAgo(28),
+    },
+  ];
+
+  const categories = [
+    {
+      id: 'cat-bhujia-sev',
+      name: 'Bhujia & Sev',
+      slug: 'bhujia-sev',
+      description: 'Crisp Bikaneri potato strands & Malwa spiced besan sev',
+      bannerTag: 'Signature Crunch',
+      showOnHome: true,
+      displayOrder: 1,
+      createdAt: daysAgo(90),
+    },
+    {
+      id: 'cat-mixtures',
+      name: 'Mixtures',
+      slug: 'mixtures',
+      description: 'Royal dry-fruit Navratan blends & sweet-tangy Khatta Meetha',
+      bannerTag: 'Royal Blends',
+      showOnHome: true,
+      displayOrder: 2,
+      createdAt: daysAgo(90),
+    },
+    {
+      id: 'cat-dal-nuts',
+      name: 'Dal & Nuts',
+      slug: 'dal-nuts',
+      description: 'Golden salted Moong Dal & Chatpati Masala Boondi pearls',
+      bannerTag: 'Everyday Classics',
+      showOnHome: true,
+      displayOrder: 3,
+      createdAt: daysAgo(90),
     },
   ];
 
@@ -428,9 +677,13 @@ function buildSeedData() {
   }
 
   const p = Object.fromEntries(products.map((item) => [item.id, item]));
-  const ret1 = users[1];
-  const ret2 = users[2];
-  const ret3 = users[3];
+  const ret1 = users.find((u) => u.id === 'ret-1');
+  const ret2 = users.find((u) => u.id === 'ret-2');
+  const ret3 = users.find((u) => u.id === 'ret-3');
+  const ret4 = users.find((u) => u.id === 'ret-4');
+  const ret5 = users.find((u) => u.id === 'ret-5');
+  const ret6 = users.find((u) => u.id === 'ret-6');
+  const ret7 = users.find((u) => u.id === 'ret-7');
 
   const orders = [
     buildOrder(
@@ -492,7 +745,6 @@ function buildSeedData() {
         statusHistory: [
           { status: 'pending', timestamp: daysAgo(1, 11), note: 'Order placed by retailer' },
           { status: 'accepted', timestamp: daysAgo(1, 12), note: 'Accepted by Mahavir Royal Distributors' },
-          { status: 'packed', timestamp: daysAgo(1, 16), note: 'Packed & invoiced at Vashi Depot' },
           { status: 'out_for_delivery', timestamp: daysAgo(0, 8), note: 'Dispatched via MH-02-BZ-8842' },
         ],
       }
@@ -536,7 +788,6 @@ function buildSeedData() {
         statusHistory: [
           { status: 'pending', timestamp: daysAgo(4, 10), note: 'Order placed' },
           { status: 'accepted', timestamp: daysAgo(4, 11), note: 'Accepted by distributor' },
-          { status: 'packed', timestamp: daysAgo(4, 15), note: 'Packed and billed' },
           { status: 'out_for_delivery', timestamp: daysAgo(3, 9), note: 'Out for delivery' },
           { status: 'delivered', timestamp: daysAgo(3, 15), note: 'Delivered & signed by Suresh Agarwal' },
         ],
@@ -559,7 +810,6 @@ function buildSeedData() {
         statusHistory: [
           { status: 'pending', timestamp: daysAgo(6, 12), note: 'Order placed' },
           { status: 'accepted', timestamp: daysAgo(6, 13), note: 'Accepted' },
-          { status: 'packed', timestamp: daysAgo(6, 17), note: 'Packed' },
           { status: 'out_for_delivery', timestamp: daysAgo(5, 10), note: 'Dispatched' },
           { status: 'delivered', timestamp: daysAgo(5, 17), note: 'Delivered cleanly' },
         ],
@@ -582,9 +832,119 @@ function buildSeedData() {
         statusHistory: [
           { status: 'pending', timestamp: daysAgo(11, 10), note: 'Order placed' },
           { status: 'accepted', timestamp: daysAgo(11, 11), note: 'Accepted' },
-          { status: 'packed', timestamp: daysAgo(11, 15), note: 'Packed' },
           { status: 'out_for_delivery', timestamp: daysAgo(10, 11), note: 'Dispatched' },
           { status: 'delivered', timestamp: daysAgo(10, 16), note: 'Delivered to Khar Sub-Store' },
+        ],
+      }
+    ),
+    buildOrder(
+      'ord-1008',
+      'KBZ-2026-1008',
+      ret4,
+      0,
+      [
+        createOrderItem(p['sku-aloo-5'], 12, 4),
+        createOrderItem(p['sku-ratlami-20'], 6, 2),
+        createOrderItem(p['sku-shahi-50'], 4, 2),
+      ],
+      'delivered',
+      daysAgo(3, 11),
+      'Credit / Khata (14 Days)',
+      {
+        deliveryVehicle: 'GJ-03-BT-4190',
+        updatedAt: daysAgo(2, 16),
+        statusHistory: [
+          { status: 'pending', timestamp: daysAgo(3, 11), note: 'Order placed by Kotecha Royal Supermarket' },
+          { status: 'accepted', timestamp: daysAgo(3, 12), note: 'Accepted by Saurashtra Agency' },
+          { status: 'out_for_delivery', timestamp: daysAgo(2, 9), note: 'Dispatched via GJ-03-BT-4190' },
+          { status: 'delivered', timestamp: daysAgo(2, 16), note: 'Delivered in Rajkot' },
+        ],
+      }
+    ),
+    buildOrder(
+      'ord-1009-gj',
+      'KBZ-2026-1010',
+      ret5,
+      0,
+      [
+        createOrderItem(p['sku-khatta-10'], 10, 3),
+        createOrderItem(p['sku-moong-10'], 8, 2),
+      ],
+      'out_for_delivery',
+      daysAgo(1, 13),
+      'UPI on Delivery',
+      {
+        deliveryVehicle: 'GJ-03-BT-4190',
+        updatedAt: daysAgo(0, 9),
+        statusHistory: [
+          { status: 'pending', timestamp: daysAgo(1, 13), note: 'Order placed by Navrangpura Food Plaza' },
+          { status: 'accepted', timestamp: daysAgo(1, 14), note: 'Accepted' },
+          { status: 'out_for_delivery', timestamp: daysAgo(0, 9), note: 'Out for delivery to Ahmedabad' },
+        ],
+      }
+    ),
+    buildOrder(
+      'ord-1011-dl',
+      'KBZ-2026-1011',
+      ret6,
+      0,
+      [
+        createOrderItem(p['sku-shahi-20'], 8, 3),
+        createOrderItem(p['sku-aloo-10'], 10, 4),
+        createOrderItem(p['sku-shahi-50'], 5, 2),
+      ],
+      'delivered',
+      daysAgo(5, 10),
+      'Credit / Khata (14 Days)',
+      {
+        deliveryVehicle: 'DL-1L-AG-7712',
+        updatedAt: daysAgo(4, 17),
+        statusHistory: [
+          { status: 'pending', timestamp: daysAgo(5, 10), note: 'Order placed by Khanna Heritage Grocers' },
+          { status: 'accepted', timestamp: daysAgo(5, 11), note: 'Accepted by Capital Heritage Distributors' },
+          { status: 'out_for_delivery', timestamp: daysAgo(4, 10), note: 'Dispatched via DL-1L-AG-7712' },
+          { status: 'delivered', timestamp: daysAgo(4, 17), note: 'Delivered in New Delhi' },
+        ],
+      }
+    ),
+    buildOrder(
+      'ord-1012-rj',
+      'KBZ-2026-1012',
+      ret7,
+      0,
+      [
+        createOrderItem(p['sku-aloo-5'], 14, 3),
+        createOrderItem(p['sku-boondi-5'], 12, 2),
+      ],
+      'delivered',
+      daysAgo(7, 11),
+      'Cash on Delivery',
+      {
+        deliveryVehicle: 'RJ-14-GC-2291',
+        updatedAt: daysAgo(6, 15),
+        statusHistory: [
+          { status: 'pending', timestamp: daysAgo(7, 11), note: 'Order placed by Johari Namkeen & Kirana' },
+          { status: 'accepted', timestamp: daysAgo(7, 12), note: 'Accepted by Rajputana Royal Supply Co.' },
+          { status: 'out_for_delivery', timestamp: daysAgo(6, 9), note: 'Dispatched via RJ-14-GC-2291' },
+          { status: 'delivered', timestamp: daysAgo(6, 15), note: 'Delivered in Jaipur' },
+        ],
+      }
+    ),
+    buildOrder(
+      'ord-1013-dl',
+      'KBZ-2026-1013',
+      ret6,
+      0,
+      [
+        createOrderItem(p['sku-ratlami-10'], 8, 2),
+        createOrderItem(p['sku-khatta-5'], 10, 2),
+      ],
+      'pending',
+      daysAgo(0, 11),
+      'Credit / Khata (14 Days)',
+      {
+        statusHistory: [
+          { status: 'pending', timestamp: daysAgo(0, 11), note: 'Order placed by Khanna Heritage Grocers' },
         ],
       }
     ),
@@ -623,7 +983,7 @@ function buildSeedData() {
     },
   ];
 
-  return { users, products, orders, notifications };
+  return { users, categories, products, orders, notifications };
 }
 
 module.exports = { buildSeedData };

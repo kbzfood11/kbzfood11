@@ -23,6 +23,7 @@ import {
   ScaleButton,
   StatusBadge,
 } from '../../components/LuxuryUI';
+import { DateFilterValue, DateRangeFilterBar } from '../../components/DateRangeFilterBar';
 
 const REJECT_PRESETS = [
   'Insufficient SKU batch stock at depot',
@@ -39,6 +40,13 @@ export const DistributorOrdersScreen: React.FC<{
   const { user, token, unreadCount, refreshNotifications } = useApp();
   const [orders, setOrders] = useState<Order[]>([]);
   const [tab, setTab] = useState<'pending' | 'active' | 'done' | 'all'>('pending');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({
+    mode: 'all',
+    date: '',
+    startDate: '',
+    endDate: '',
+    sort: 'newest',
+  });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -55,7 +63,12 @@ export const DistributorOrdersScreen: React.FC<{
   const loadOrders = useCallback(async () => {
     if (!token) return;
     try {
-      const res = await api.getOrders(token, 'all', filterRetailerId);
+      const res = await api.getOrders(token, 'all', filterRetailerId, {
+        date: dateFilter.mode === 'specific' ? dateFilter.date : '',
+        startDate: dateFilter.mode === 'range' ? dateFilter.startDate : '',
+        endDate: dateFilter.mode === 'range' ? dateFilter.endDate : '',
+        sort: dateFilter.sort || 'newest',
+      });
       setOrders(res.orders);
     } catch (e) {
       console.warn(e);
@@ -63,7 +76,7 @@ export const DistributorOrdersScreen: React.FC<{
       setLoading(false);
       setRefreshing(false);
     }
-  }, [token, filterRetailerId]);
+  }, [token, filterRetailerId, dateFilter]);
 
   useEffect(() => {
     loadOrders();
@@ -167,6 +180,8 @@ export const DistributorOrdersScreen: React.FC<{
             );
           })}
         </ScrollView>
+
+        <DateRangeFilterBar value={dateFilter} onChange={setDateFilter} />
 
         {loading ? (
           <View style={styles.loaderBox}>
@@ -277,22 +292,7 @@ export const DistributorOrdersScreen: React.FC<{
                       </>
                     )}
 
-                    {ord.status === 'accepted' && (
-                      <ScaleButton
-                        style={styles.acceptBtn}
-                        disabled={busy}
-                        onPress={() =>
-                          handleStatusChange(ord, 'packed', {
-                            note: 'Packed & GST invoice generated at depot',
-                          })
-                        }
-                      >
-                        <Ionicons name="cube-outline" size={16} color={COLORS.goldBright} />
-                        <Text style={styles.acceptText}>Mark Packed & Billed</Text>
-                      </ScaleButton>
-                    )}
-
-                    {ord.status === 'packed' && (
+                    {(ord.status === 'accepted' || ord.status === 'packed') && (
                       <ScaleButton
                         style={styles.acceptBtn}
                         disabled={busy}
