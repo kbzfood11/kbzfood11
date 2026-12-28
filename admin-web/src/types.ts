@@ -9,19 +9,21 @@ export interface AdminUser {
   zone: string;
 }
 
+export type UomType = 'strips' | 'pieces';
+export type PackTier = '₹5 Pack' | '₹10 Pack' | 'Family Pack' | 'Sweets';
+
 export interface Product {
   id: string;
   skuCode: string;
   name: string;
   subtitle: string;
   category: string;
+  packTier: PackTier;
   mrpPerPacket: number;
   weightGrams: number;
-  packetsPerStrip: number;
-  stripsPerCarton: number;
-  retailerRatePerStrip: number;
-  retailerRatePerCarton: number;
-  gstPercent: number;
+  uom: UomType;
+  packetsPerUnit: number;
+  retailerRate: number;
   hsnCode: string;
   badge: string;
   tags?: string[];
@@ -31,6 +33,14 @@ export interface Product {
   shelfLifeMonths: number;
   inStock: boolean;
   description: string;
+}
+
+export interface City {
+  id: string;
+  name: string;
+  state: string;
+  isActive: boolean;
+  createdAt?: string;
 }
 
 export interface Category {
@@ -49,9 +59,12 @@ export interface OrderItem {
   productId: string;
   skuCode: string;
   name: string;
+  packTier?: PackTier;
   mrpPerPacket: number;
-  stripQty: number;
-  cartonQty: number;
+  uom: UomType;
+  packetsPerUnit: number;
+  qty: number;
+  unitRate: number;
   totalPackets: number;
   lineSubtotal: number;
 }
@@ -77,11 +90,12 @@ export interface AdminOrder {
   };
   items: OrderItem[];
   totalStrips: number;
-  totalCartons: number;
+  totalPieces: number;
   totalPackets: number;
   totalMrpValue: number;
   subtotal: number;
   gstAmount: number;
+  gstIncluded?: boolean;
   grandTotal: number;
   paymentMethod: string;
   status: string;
@@ -90,11 +104,13 @@ export interface AdminOrder {
 
 export interface DistributorMetric {
   id: string;
+  distributorCode: string;
   shopName: string;
   ownerName: string;
   email: string;
   phone: string;
   zone: string;
+  assignedCity: string;
   state: string;
   gstin: string;
   vehicleInfo: string;
@@ -108,6 +124,22 @@ export interface DistributorMetric {
   totalRevenue: number;
   deliveredRevenue: number;
   assignedRetailersCount: number;
+}
+
+export interface DistributorCityReportRow {
+  city: string;
+  state: string;
+  distributorId: string;
+  distributorCode: string;
+  distributorName: string;
+  ownerName: string;
+  phone: string;
+  ordersCount: number;
+  deliveredCount: number;
+  acceptanceRate: number;
+  fulfillmentRate: number;
+  revenue: number;
+  retailersCount: number;
 }
 
 export interface RetailerLeaderboardItem {
@@ -145,17 +177,16 @@ export interface AdminOverview {
     cancelledOrders: number;
     totalRevenue: number;
     deliveredRevenue: number;
-    taxableSubtotal: number;
-    gstCollected: number;
     totalMrpValue: number;
     avgOrderValue: number;
     totalStrips: number;
-    totalCartons: number;
+    totalPieces: number;
     totalPackets: number;
     totalDistributors: number;
     totalRetailers: number;
     totalProducts: number;
     totalCategories: number;
+    totalCities?: number;
     overallAcceptanceRate: number;
   };
   stateBreakdown: Array<{
@@ -164,7 +195,7 @@ export interface AdminOverview {
     revenue: number;
     packets: number;
     strips: number;
-    cartons: number;
+    pieces: number;
     retailersCount: number;
   }>;
   cityBreakdown: Array<{
@@ -173,24 +204,31 @@ export interface AdminOverview {
     ordersCount: number;
     revenue: number;
     packets: number;
+    distributorsCount?: number;
+    retailersCount?: number;
   }>;
+  distributorCityReport?: DistributorCityReportRow[];
   bestSellingSkus: Array<{
     productId: string;
     skuCode: string;
     name: string;
     category: string;
+    packTier?: PackTier;
     mrpPerPacket: number;
+    uom?: UomType;
+    units: number;
     strips: number;
-    cartons: number;
+    pieces: number;
     packets: number;
     revenue: number;
     ordersCount: number;
   }>;
   mrpBreakdown: Array<{
-    mrp: number;
+    tier: PackTier;
     label: string;
     revenue: number;
     packets: number;
+    ordersCount?: number;
   }>;
   categoryBreakdown: Array<{
     category: string;

@@ -12,3 +12,10 @@ export const PRODUCT_IMAGES: Record<string, any> = {
 export function getProductImage(key: string) {
   return PRODUCT_IMAGES[key] || PRODUCT_IMAGES['aloo-bhujia'];
 }
+
+export function getProductImageSource(product: { imageUrl?: string; imageKey: string }) {
+  if (product.imageUrl && product.imageUrl.trim()) {
+    return { uri: product.imageUrl.trim() };
+  }
+  return getProductImage(product.imageKey);
+}

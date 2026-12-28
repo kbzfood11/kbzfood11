@@ -35,19 +35,21 @@ export interface User {
   };
 }
 
+export type UomType = 'strips' | 'pieces';
+export type PackTier = '₹5 Pack' | '₹10 Pack' | 'Family Pack' | 'Sweets';
+
 export interface Product {
   id: string;
   skuCode: string;
   name: string;
   subtitle: string;
   category: string;
+  packTier: PackTier;
   mrpPerPacket: number;
   weightGrams: number;
-  packetsPerStrip: number;
-  stripsPerCarton: number;
-  retailerRatePerStrip: number;
-  retailerRatePerCarton: number;
-  gstPercent: number;
+  uom: UomType;
+  packetsPerUnit: number;
+  retailerRate: number;
   hsnCode: string;
   badge: string;
   tags?: string[];
@@ -72,26 +74,23 @@ export interface Category {
 
 export interface CartItem {
   product: Product;
-  stripQty: number;
-  cartonQty: number;
+  qty: number;
 }
 
 export interface OrderItem {
   productId: string;
   skuCode: string;
   name: string;
+  packTier?: PackTier;
   mrpPerPacket: number;
   weightGrams: number;
-  packetsPerStrip: number;
-  stripsPerCarton: number;
-  retailerRatePerStrip: number;
-  retailerRatePerCarton: number;
-  stripQty: number;
-  cartonQty: number;
+  uom: UomType;
+  packetsPerUnit: number;
+  unitRate: number;
+  qty: number;
   totalPackets: number;
   mrpValue: number;
   lineSubtotal: number;
-  gstPercent: number;
   imageKey: string;
 }
 
@@ -122,11 +121,12 @@ export interface Order {
   shippingAddress: SavedAddress;
   items: OrderItem[];
   totalStrips: number;
-  totalCartons: number;
+  totalPieces: number;
   totalPackets: number;
   totalMrpValue: number;
   subtotal: number;
   gstAmount: number;
+  gstIncluded?: boolean;
   grandTotal: number;
   paymentMethod: string;
   notes: string;
@@ -161,7 +161,7 @@ export interface DistributorAnalytics {
     deliveredRevenue: number;
     pendingValue: number;
     totalStrips: number;
-    totalCartons: number;
+    totalPieces: number;
     totalPackets: number;
     assignedRetailersCount: number;
   };
@@ -169,16 +169,20 @@ export interface DistributorAnalytics {
     productId: string;
     skuCode: string;
     name: string;
+    packTier?: PackTier;
     mrpPerPacket: number;
+    uom?: UomType;
+    units: number;
     strips: number;
-    cartons: number;
+    pieces: number;
     packets: number;
     revenue: number;
   }>;
   mrpBreakdown: Array<{
-    mrp: number;
+    tier: PackTier;
     label: string;
     revenue: number;
+    packets?: number;
   }>;
   topRetailers: Array<{
     retailerId: string;

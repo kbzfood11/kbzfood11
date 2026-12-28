@@ -148,7 +148,7 @@ export const DistributorReportsScreen: React.FC = () => {
                 <Text style={styles.kpiHeroVal}>{formatINR(analytics.kpis.totalRevenue)}</Text>
                 <Text style={styles.kpiHeroSub}>
                   {analytics.kpis.totalOrders} orders • {analytics.kpis.totalStrips} strips •{' '}
-                  {analytics.kpis.totalCartons} cartons
+                  {analytics.kpis.totalPieces || 0} pieces
                 </Text>
               </View>
 
@@ -177,10 +177,10 @@ export const DistributorReportsScreen: React.FC = () => {
             {/* Export Excel & CSV Panel */}
             <FadeInView delay={60} style={styles.card}>
               <View style={styles.cardHead}>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={styles.cardTitle}>Download Order Reports</Text>
                   <Text style={styles.cardSub}>
-                    Export multi-sheet Excel (.xlsx) or CSV with GST & SKU line items
+                    Export multi-sheet Excel (.xlsx) or CSV with GST-inclusive SKU line items
                   </Text>
                 </View>
                 <Ionicons name="document-text-outline" size={22} color={COLORS.maroon} />
@@ -248,7 +248,7 @@ export const DistributorReportsScreen: React.FC = () => {
             {/* Top Moving SKUs */}
             <FadeInView delay={110} style={styles.card}>
               <Text style={styles.cardTitle}>Top Moving KBZ SKUs</Text>
-              <Text style={styles.cardSub}>Revenue & strip/carton velocity</Text>
+              <Text style={styles.cardSub}>Revenue & strip/piece velocity</Text>
               <View style={{ marginTop: 14, gap: 12 }}>
                 {analytics.topSkus.map((sku) => {
                   const pct = Math.max(8, Math.round((sku.revenue / maxSkuRev) * 100));
@@ -262,7 +262,10 @@ export const DistributorReportsScreen: React.FC = () => {
                         <View style={[styles.barFill, { width: `${pct}%` }]} />
                       </View>
                       <Text style={styles.barMeta}>
-                        {sku.strips} strips • {sku.cartons} cartons • {sku.packets} packets
+                        {sku.uom === 'pieces'
+                          ? `${sku.pieces || sku.units} pieces`
+                          : `${sku.strips} strips`}{' '}
+                        • {sku.packets} packets
                       </Text>
                     </View>
                   );
@@ -270,12 +273,12 @@ export const DistributorReportsScreen: React.FC = () => {
               </View>
             </FadeInView>
 
-            {/* MRP Pack Tier Split */}
+            {/* Pack Tier Split */}
             <FadeInView delay={160} style={styles.card}>
-              <Text style={styles.cardTitle}>Sales by MRP Pack Tier</Text>
+              <Text style={styles.cardTitle}>Sales by Pack Tier</Text>
               <View style={styles.mrpGrid}>
                 {analytics.mrpBreakdown.map((m) => (
-                  <View key={m.mrp} style={styles.mrpBox}>
+                  <View key={m.tier || m.label} style={styles.mrpBox}>
                     <Text style={styles.mrpBoxTitle}>{m.label}</Text>
                     <Text style={styles.mrpBoxVal}>{formatINR(m.revenue)}</Text>
                   </View>
@@ -352,10 +355,10 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     ...SHADOWS.card,
   },
-  cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
   cardTitle: { fontSize: 16, fontWeight: '800', color: COLORS.ink },
   cardSub: { fontSize: 12, color: COLORS.inkMuted, marginTop: 2 },
-  statusFilterRow: { flexDirection: 'row', gap: 8, marginTop: 12, marginBottom: 12 },
+  statusFilterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12, marginBottom: 12 },
   statusPill: {
     paddingHorizontal: 11,
     paddingVertical: 6,
@@ -367,13 +370,15 @@ const styles = StyleSheet.create({
   statusPillActive: { backgroundColor: COLORS.goldSoft, borderColor: COLORS.gold },
   statusPillText: { fontSize: 11.5, fontWeight: '700', color: COLORS.inkSecondary },
   statusPillTextActive: { color: COLORS.maroonDeep },
-  exportRow: { flexDirection: 'row', gap: 10 },
+  exportRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   exportBtn: {
     flex: 1,
+    minWidth: 140,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
+    paddingHorizontal: 10,
     paddingVertical: 13,
     borderRadius: RADIUS.md,
   },

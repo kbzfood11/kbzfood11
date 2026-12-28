@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
-  FolderKanban,
   LayoutDashboard,
   LogOut,
+  MapPin,
   Package,
   RefreshCw,
   ShieldCheck,
@@ -11,18 +11,18 @@ import {
   Users,
 } from 'lucide-react';
 import { adminApi } from './api';
-import { AdminOverview, AdminUser, Category, Product } from './types';
+import { AdminOverview, AdminUser, City, Product } from './types';
 import { AdminDateFilter } from './components/DateFilterStrip';
 import { OverviewAnalyticsPage } from './pages/OverviewAnalyticsPage';
 import { PanIndiaOrdersPage } from './pages/PanIndiaOrdersPage';
 import { DistributorsRetailersPage } from './pages/DistributorsRetailersPage';
 import { ProductsManagerPage } from './pages/ProductsManagerPage';
-import { CategoriesManagerPage } from './pages/CategoriesManagerPage';
+import { CitiesManagerPage } from './pages/CitiesManagerPage';
 import { SalesReportsPage } from './pages/SalesReportsPage';
 
 const TOKEN_KEY = 'kbz_super_admin_token';
 
-type NavTab = 'overview' | 'orders' | 'network' | 'products' | 'categories' | 'reports';
+type NavTab = 'overview' | 'orders' | 'network' | 'cities' | 'products' | 'reports';
 
 export function App() {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
@@ -43,7 +43,7 @@ export function App() {
   });
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [cities, setCities] = useState<City[]>([]);
   const [loadingData, setLoadingData] = useState(false);
 
   useEffect(() => {
@@ -71,7 +71,7 @@ export function App() {
     if (!token || !user) return;
     setLoadingData(true);
     try {
-      const [ovRes, prodRes, catRes] = await Promise.all([
+      const [ovRes, prodRes, cityRes] = await Promise.all([
         adminApi.getOverview(token, {
           range: dateFilter.range,
           date: dateFilter.range === 'specific' ? dateFilter.date : '',
@@ -79,11 +79,11 @@ export function App() {
           endDate: dateFilter.range === 'custom' ? dateFilter.endDate : '',
         }),
         adminApi.getProducts(token),
-        adminApi.getCategories(token),
+        adminApi.getCities(token),
       ]);
       setOverview(ovRes);
       setProducts(prodRes.products);
-      setCategories(catRes.categories);
+      setCities(cityRes.cities || []);
     } catch (e) {
       console.error(e);
     } finally {
@@ -203,8 +203,8 @@ export function App() {
     { key: 'overview', label: 'Overview & KPIs', icon: <LayoutDashboard size={18} /> },
     { key: 'orders', label: 'All India Orders', icon: <ShoppingBag size={18} /> },
     { key: 'network', label: 'Distributors & Retailers', icon: <Users size={18} /> },
+    { key: 'cities', label: 'Service Cities', icon: <MapPin size={18} /> },
     { key: 'products', label: 'Products (SKUs)', icon: <Package size={18} /> },
-    { key: 'categories', label: 'Categories', icon: <FolderKanban size={18} /> },
     { key: 'reports', label: 'Sales Analytics & Reports', icon: <BarChart3 size={18} /> },
   ];
 
@@ -212,8 +212,8 @@ export function App() {
     overview: 'Executive Overview',
     orders: 'All Orders Across India',
     network: 'Distributors & Retailers Leaderboard',
+    cities: 'Service Cities & Territory Controls',
     products: 'Products & SKU Pricing',
-    categories: 'Category Merchandising',
     reports: 'Sales Analytics & Reports',
   };
 
@@ -291,21 +291,21 @@ export function App() {
               token={token}
               distributors={overview?.distributorMetrics || []}
               retailers={overview?.retailerLeaderboard || []}
+              cities={cities}
+              onRefresh={loadAllData}
+            />
+          )}
+          {activeTab === 'cities' && (
+            <CitiesManagerPage
+              token={token}
+              cities={cities}
+              overview={overview}
               onRefresh={loadAllData}
             />
           )}
           {activeTab === 'products' && (
             <ProductsManagerPage
               token={token}
-              products={products}
-              categories={categories}
-              onRefresh={loadAllData}
-            />
-          )}
-          {activeTab === 'categories' && (
-            <CategoriesManagerPage
-              token={token}
-              categories={categories}
               products={products}
               onRefresh={loadAllData}
             />

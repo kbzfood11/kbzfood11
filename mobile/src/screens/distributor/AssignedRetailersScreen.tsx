@@ -140,9 +140,6 @@ export const AssignedRetailersScreen: React.FC<{
                 )}
 
                 <View style={styles.cardFooter}>
-                  <Text style={styles.creditText}>
-                    Credit Limit: {formatINR(ret.creditLimit || 50000)}
-                  </Text>
                   <ScaleButton
                     style={styles.ordersBtn}
                     onPress={() => onViewRetailerOrders(ret.id)}
@@ -241,10 +238,9 @@ const styles = StyleSheet.create({
   cardFooter: {
     marginTop: 12,
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
     alignItems: 'center',
   },
-  creditText: { fontSize: 11.5, fontWeight: '700', color: COLORS.emerald },
   ordersBtn: {
     flexDirection: 'row',
     alignItems: 'center',

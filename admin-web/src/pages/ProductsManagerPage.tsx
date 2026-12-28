@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Edit3, ImagePlus, Plus, Trash2, X } from 'lucide-react';
 import { adminApi, resolveProductPhoto } from '../api';
-import { Category, Product } from '../types';
+import { PackTier, Product, UomType } from '../types';
 import { formatINR } from './OverviewAnalyticsPage';
+
+const PACK_TIERS: PackTier[] = ['₹5 Pack', '₹10 Pack', 'Family Pack', 'Sweets'];
 
 const PRESET_IMAGES = [
   { key: 'aloo-bhujia', label: 'Aloo Bhujia' },
@@ -18,13 +20,12 @@ const EMPTY_FORM = {
   name: '',
   subtitle: '',
   category: '',
+  packTier: '₹10 Pack' as PackTier,
   mrpPerPacket: '10',
   weightGrams: '40',
-  packetsPerStrip: '12',
-  stripsPerCarton: '12',
-  retailerRatePerStrip: '96',
-  retailerRatePerCarton: '1116',
-  gstPercent: '12',
+  uom: 'strips' as UomType,
+  packetsPerUnit: '12',
+  retailerRate: '96',
   hsnCode: '21069099',
   badge: 'Signature',
   tags: '',
@@ -39,11 +40,10 @@ const EMPTY_FORM = {
 export const ProductsManagerPage: React.FC<{
   token: string;
   products: Product[];
-  categories: Category[];
   onRefresh: () => Promise<void>;
-}> = ({ token, products, categories, onRefresh }) => {
+}> = ({ token, products, onRefresh }) => {
   const [search, setSearch] = useState('');
-  const [catFilter, setCatFilter] = useState('All');
+  const [packFilter, setPackFilter] = useState<'All' | PackTier>('All');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
@@ -53,7 +53,7 @@ export const ProductsManagerPage: React.FC<{
 
   const filtered = useMemo(() => {
     return products.filter((p) => {
-      if (catFilter !== 'All' && p.category !== catFilter) return false;
+      if (packFilter !== 'All' && p.packTier !== packFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
         return (
@@ -64,13 +64,14 @@ export const ProductsManagerPage: React.FC<{
       }
       return true;
     });
-  }, [products, catFilter, search]);
+  }, [products, packFilter, search]);
 
   const openCreate = () => {
     setEditing(null);
     setForm({
       ...EMPTY_FORM,
-      category: categories[0]?.name || 'Bhujia & Sev',
+      category: '₹10 Pack',
+      packTier: '₹10 Pack',
     });
     setError('');
     setModalOpen(true);
@@ -83,13 +84,12 @@ export const ProductsManagerPage: React.FC<{
       name: p.name,
       subtitle: p.subtitle || '',
       category: p.category,
+      packTier: p.packTier || '₹10 Pack',
       mrpPerPacket: String(p.mrpPerPacket),
       weightGrams: String(p.weightGrams),
-      packetsPerStrip: String(p.packetsPerStrip),
-      stripsPerCarton: String(p.stripsPerCarton),
-      retailerRatePerStrip: String(p.retailerRatePerStrip),
-      retailerRatePerCarton: String(p.retailerRatePerCarton),
-      gstPercent: String(p.gstPercent),
+      uom: (p.uom === 'pieces' ? 'pieces' : 'strips') as UomType,
+      packetsPerUnit: String(p.packetsPerUnit ?? (p.uom === 'pieces' ? 1 : 12)),
+      retailerRate: String(p.retailerRate ?? 96),
       hsnCode: p.hsnCode || '21069099',
       badge: p.badge || '',
       tags: (p.tags || []).join(', '),
@@ -132,13 +132,13 @@ export const ProductsManagerPage: React.FC<{
     try {
       const payload = {
         ...form,
+        category: form.packTier,
         mrpPerPacket: Number(form.mrpPerPacket),
         weightGrams: Number(form.weightGrams),
-        packetsPerStrip: Number(form.packetsPerStrip),
-        stripsPerCarton: Number(form.stripsPerCarton),
-        retailerRatePerStrip: Number(form.retailerRatePerStrip),
-        retailerRatePerCarton: Number(form.retailerRatePerCarton),
-        gstPercent: Number(form.gstPercent),
+        uom: form.uom,
+        packetsPerUnit: form.uom === 'pieces' ? Math.max(1, Number(form.packetsPerUnit) || 1) : 12,
+        retailerRate: Number(form.retailerRate),
+        packTier: form.packTier,
         shelfLifeMonths: Number(form.shelfLifeMonths),
         tags: form.tags
           .split(',')
@@ -177,7 +177,7 @@ export const ProductsManagerPage: React.FC<{
           <div>
             <h2 className="card-title">Products & SKU Pricing Catalog</h2>
             <p className="card-sub">
-              Create new SKUs, upload product photos, manage strip/carton pricing, tags & stock
+              Create new SKUs, upload product photos, choose UOM (Strips/Pieces), manage GST-inclusive pricing &amp; stock
             </p>
           </div>
           <button className="btn btn-primary" onClick={openCreate}>
@@ -195,18 +195,18 @@ export const ProductsManagerPage: React.FC<{
           />
           <div className="pill-row">
             <button
-              className={`pill ${catFilter === 'All' ? 'active' : ''}`}
-              onClick={() => setCatFilter('All')}
+              className={`pill ${packFilter === 'All' ? 'active' : ''}`}
+              onClick={() => setPackFilter('All')}
             >
-              All ({products.length})
+              All Packs ({products.length})
             </button>
-            {categories.map((c) => (
+            {PACK_TIERS.map((tier) => (
               <button
-                key={c.id}
-                className={`pill ${catFilter === c.name ? 'active' : ''}`}
-                onClick={() => setCatFilter(c.name)}
+                key={tier}
+                className={`pill ${packFilter === tier ? 'active' : ''}`}
+                onClick={() => setPackFilter(tier)}
               >
-                {c.name}
+                {tier}
               </button>
             ))}
           </div>
@@ -245,7 +245,7 @@ export const ProductsManagerPage: React.FC<{
             <div style={{ padding: 16, flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#8E807B', fontWeight: 700 }}>
                 <span>{p.skuCode}</span>
-                <span>{p.category}</span>
+                <span>{p.packTier}</span>
               </div>
               <div style={{ fontSize: 16, fontWeight: 800 }}>{p.name}</div>
               <div style={{ fontSize: 12.5, color: '#5C4F4B' }}>{p.subtitle}</div>
@@ -262,15 +262,19 @@ export const ProductsManagerPage: React.FC<{
                 }}
               >
                 <div>
-                  <span style={{ color: '#8E807B' }}>Strip Rate</span>
+                  <span style={{ color: '#8E807B' }}>
+                    {p.uom === 'pieces' ? 'Piece Rate (Incl. GST)' : 'Strip Rate (Incl. GST)'}
+                  </span>
                   <div style={{ fontWeight: 800, color: '#6B0F1A' }}>
-                    {formatINR(p.retailerRatePerStrip)} ({p.packetsPerStrip} pkts)
+                    {formatINR(p.retailerRate)} / {p.uom === 'pieces' ? 'Pc' : 'Strip'}
                   </div>
                 </div>
                 <div>
-                  <span style={{ color: '#8E807B' }}>Carton Rate</span>
+                  <span style={{ color: '#8E807B' }}>Unit Measure (UOM)</span>
                   <div style={{ fontWeight: 800, color: '#6B0F1A' }}>
-                    {formatINR(p.retailerRatePerCarton)} ({p.stripsPerCarton} str)
+                    {p.uom === 'pieces'
+                      ? `Pieces (${p.packetsPerUnit || 1} pc default)`
+                      : `Strips (${p.packetsPerUnit || 12} pkts)`}
                   </div>
                 </div>
               </div>
@@ -360,17 +364,17 @@ export const ProductsManagerPage: React.FC<{
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: 12 }}>
                 <div>
-                  <label className="field-label">Category *</label>
+                  <label className="field-label">Pack *</label>
                   <select
                     className="select"
-                    value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    value={form.packTier}
+                    onChange={(e) => setForm({ ...form, packTier: e.target.value as PackTier })}
                   >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.name}>
-                        {c.name}
+                    {PACK_TIERS.map((tier) => (
+                      <option key={tier} value={tier}>
+                        {tier}
                       </option>
                     ))}
                   </select>
@@ -407,53 +411,51 @@ export const ProductsManagerPage: React.FC<{
                   />
                 </div>
                 <div>
-                  <label className="field-label">Pkts / Strip</label>
-                  <input
-                    type="number"
-                    className="input"
-                    value={form.packetsPerStrip}
-                    onChange={(e) => setForm({ ...form, packetsPerStrip: e.target.value })}
-                  />
+                  <label className="field-label">Unit of Measure (UOM) *</label>
+                  <select
+                    className="select"
+                    value={form.uom}
+                    onChange={(e) => {
+                      const nextUom = e.target.value as UomType;
+                      setForm({
+                        ...form,
+                        uom: nextUom,
+                        packetsPerUnit: nextUom === 'pieces' ? '1' : '12',
+                      });
+                    }}
+                  >
+                    <option value="strips">Strips (12 Pkts/Strip)</option>
+                    <option value="pieces">Pieces (1 Pc Default)</option>
+                  </select>
                 </div>
                 <div>
-                  <label className="field-label">Strips / Carton</label>
+                  <label className="field-label">
+                    {form.uom === 'pieces' ? 'Default Qty (Pieces)' : 'Packets / Strip'}
+                  </label>
                   <input
                     type="number"
                     className="input"
-                    value={form.stripsPerCarton}
-                    onChange={(e) => setForm({ ...form, stripsPerCarton: e.target.value })}
+                    min={1}
+                    readOnly={form.uom === 'strips'}
+                    value={form.uom === 'strips' ? '12' : form.packetsPerUnit}
+                    onChange={(e) => setForm({ ...form, packetsPerUnit: e.target.value })}
                   />
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
                 <div>
-                  <label className="field-label">Rate / Strip (₹) *</label>
+                  <label className="field-label">
+                    {form.uom === 'pieces'
+                      ? 'Rate per Piece (₹, Inclusive of GST) *'
+                      : 'Rate per Strip (₹, Inclusive of GST) *'}
+                  </label>
                   <input
                     type="number"
                     className="input"
                     required
-                    value={form.retailerRatePerStrip}
-                    onChange={(e) => setForm({ ...form, retailerRatePerStrip: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="field-label">Rate / Carton (₹) *</label>
-                  <input
-                    type="number"
-                    className="input"
-                    required
-                    value={form.retailerRatePerCarton}
-                    onChange={(e) => setForm({ ...form, retailerRatePerCarton: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="field-label">GST %</label>
-                  <input
-                    type="number"
-                    className="input"
-                    value={form.gstPercent}
-                    onChange={(e) => setForm({ ...form, gstPercent: e.target.value })}
+                    value={form.retailerRate}
+                    onChange={(e) => setForm({ ...form, retailerRate: e.target.value })}
                   />
                 </div>
                 <div>
@@ -464,6 +466,10 @@ export const ProductsManagerPage: React.FC<{
                     onChange={(e) => setForm({ ...form, hsnCode: e.target.value })}
                   />
                 </div>
+              </div>
+              <div style={{ fontSize: 11.5, color: '#8E807B', marginTop: -4 }}>
+                All KBZ product prices are inclusive of GST. Retailers can adjust{' '}
+                {form.uom === 'pieces' ? 'piece' : 'strip'} quantity directly during ordering.
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12 }}>

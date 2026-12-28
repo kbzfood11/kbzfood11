@@ -25,6 +25,8 @@ export const OverviewAnalyticsPage: React.FC<{
   const {
     kpis,
     stateBreakdown,
+    cityBreakdown = [],
+    distributorCityReport = [],
     bestSellingSkus,
     mrpBreakdown,
     dailyTrend,
@@ -33,6 +35,7 @@ export const OverviewAnalyticsPage: React.FC<{
   } = overview;
 
   const maxStateRev = Math.max(1, ...stateBreakdown.map((s) => s.revenue));
+  const maxCityRev = Math.max(1, ...cityBreakdown.map((c) => c.revenue));
   const maxSkuRev = Math.max(1, ...bestSellingSkus.map((s) => s.revenue));
   const maxTrendRev = Math.max(1, ...dailyTrend.map((d) => d.revenue));
 
@@ -78,7 +81,7 @@ export const OverviewAnalyticsPage: React.FC<{
           <div className="kpi-label">VOLUME DISPATCHED</div>
           <div className="kpi-value">{kpis.totalPackets.toLocaleString('en-IN')} pkts</div>
           <div className="kpi-sub">
-            {kpis.totalStrips} Strips • {kpis.totalCartons} Cartons
+            {kpis.totalStrips} Strips • {kpis.totalPieces || 0} Pieces
           </div>
         </div>
 
@@ -88,7 +91,7 @@ export const OverviewAnalyticsPage: React.FC<{
             {kpis.totalDistributors} Dist • {kpis.totalRetailers} Ret
           </div>
           <div className="kpi-sub">
-            {kpis.totalProducts} SKUs across {kpis.totalCategories} Categories
+            {kpis.totalProducts} SKUs across 4 Packs
           </div>
         </div>
       </div>
@@ -152,7 +155,7 @@ export const OverviewAnalyticsPage: React.FC<{
                   <span>
                     {sku.name} (₹{sku.mrpPerPacket}){' '}
                     <span style={{ color: '#8E807B', fontWeight: 500, fontSize: 12 }}>
-                      • {sku.strips}S / {sku.cartons}C
+                      • {sku.uom === 'pieces' ? `${sku.pieces || sku.units} Pcs` : `${sku.strips} Str`}
                     </span>
                   </span>
                   <span style={{ color: '#6B0F1A' }}>{formatINR(sku.revenue)}</span>
@@ -230,8 +233,8 @@ export const OverviewAnalyticsPage: React.FC<{
         <div className="card" style={{ marginBottom: 0 }}>
           <div className="card-header">
             <div>
-              <h3 className="card-title">MRP Pack Revenue Split</h3>
-              <p className="card-sub">₹5, ₹10, ₹20 & ₹50 consumer pack performance</p>
+              <h3 className="card-title">Pack Tier &amp; MRP Revenue Split</h3>
+              <p className="card-sub">₹5 Pack, ₹10 Pack, Family Pack &amp; Sweets performance</p>
             </div>
           </div>
           <div
@@ -243,7 +246,7 @@ export const OverviewAnalyticsPage: React.FC<{
           >
             {mrpBreakdown.map((m) => (
               <div
-                key={m.mrp}
+                key={m.tier || m.label}
                 style={{
                   background: '#FAF7F2',
                   border: '1px solid #E7D59C',
@@ -346,6 +349,88 @@ export const OverviewAnalyticsPage: React.FC<{
                     </td>
                     <td>
                       <strong style={{ color: '#6B0F1A' }}>{formatINR(r.totalRevenue)}</strong>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* Added Cities Analytics & Distributor City-Wise Report */}
+      <div className="panel-grid-2" style={{ marginTop: 20 }}>
+        <div className="card" style={{ marginBottom: 0 }}>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <MapPin size={18} color="#6B0F1A" /> Added Cities Performance
+              </h3>
+              <p className="card-sub">Analytics strictly from Super Admin added cities</p>
+            </div>
+            <button className="btn btn-ghost" onClick={() => onNavigate('cities')}>
+              Manage Cities →
+            </button>
+          </div>
+          {cityBreakdown.map((c) => {
+            const pct = Math.max(6, Math.round((c.revenue / maxCityRev) * 100));
+            return (
+              <div className="bar-row" key={c.city}>
+                <div className="bar-head">
+                  <span>
+                    {c.city} ({c.state}){' '}
+                    <span style={{ color: '#8E807B', fontWeight: 500, fontSize: 12 }}>
+                      • {c.ordersCount} orders • {c.retailersCount ?? 0} retailers
+                    </span>
+                  </span>
+                  <span style={{ color: '#6B0F1A' }}>{formatINR(c.revenue)}</span>
+                </div>
+                <div className="bar-track">
+                  <div className="bar-fill" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="card" style={{ marginBottom: 0 }}>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Distributor City-Wise Report</h3>
+              <p className="card-sub">Coverage & acceptance across added cities only</p>
+            </div>
+            <button className="btn btn-ghost" onClick={() => onNavigate('reports')}>
+              Full Report →
+            </button>
+          </div>
+          <div className="table-wrap">
+            <table className="luxury-table">
+              <thead>
+                <tr>
+                  <th>City</th>
+                  <th>Distributor</th>
+                  <th>Accept %</th>
+                  <th>Revenue</th>
+                </tr>
+              </thead>
+              <tbody>
+                {distributorCityReport.map((dc, idx) => (
+                  <tr key={`${dc.city}-${dc.distributorId || idx}`}>
+                    <td>
+                      <strong>{dc.city}</strong>
+                      <div style={{ fontSize: 11, color: '#8E807B' }}>{dc.state}</div>
+                    </td>
+                    <td>
+                      <strong>{dc.distributorName}</strong>
+                      {dc.distributorCode ? (
+                        <div style={{ fontSize: 11, color: '#8E807B' }}>ID: {dc.distributorCode}</div>
+                      ) : null}
+                    </td>
+                    <td>
+                      <span className="badge badge-delivered">{dc.acceptanceRate}%</span>
+                    </td>
+                    <td>
+                      <strong style={{ color: '#6B0F1A' }}>{formatINR(dc.revenue)}</strong>
                     </td>
                   </tr>
                 ))}

@@ -2,6 +2,7 @@ const express = require('express');
 const store = require('../db/store');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { matchesDateFilter } = require('../utils/dateFilter');
+const { PACK_TIERS, resolvePackTier } = require('../utils/packTiers');
 
 const router = express.Router();
 
@@ -58,34 +59,41 @@ router.get('/analytics', authenticate, requireRole('distributor'), async (req, r
     const totalRevenue = validOrders.reduce((sum, o) => sum + o.grandTotal, 0);
     const deliveredRevenue = deliveredOrders.reduce((sum, o) => sum + o.grandTotal, 0);
     const pendingValue = pendingOrders.reduce((sum, o) => sum + o.grandTotal, 0);
-    const totalStrips = validOrders.reduce((sum, o) => sum + o.totalStrips, 0);
-    const totalCartons = validOrders.reduce((sum, o) => sum + o.totalCartons, 0);
-    const totalPackets = validOrders.reduce((sum, o) => sum + o.totalPackets, 0);
+    const totalStrips = validOrders.reduce((sum, o) => sum + (o.totalStrips || 0), 0);
+    const totalPieces = validOrders.reduce((sum, o) => sum + (o.totalPieces || 0), 0);
+    const totalPackets = validOrders.reduce((sum, o) => sum + (o.totalPackets || 0), 0);
 
-    // Top SKUs breakdown
+    // Top SKUs & 4 Pack Tier breakdown
     const skuMap = {};
-    const mrpMap = { 5: 0, 10: 0, 20: 0, 50: 0 };
+    const tierMap = Object.fromEntries(
+      PACK_TIERS.map((label) => [label, { tier: label, label, revenue: 0, packets: 0 }])
+    );
 
     for (const ord of validOrders) {
       for (const item of ord.items || []) {
+        const uom = item.uom || 'strips';
+        const qty = Number(item.qty ?? item.stripQty ?? 0);
+        const packTier = resolvePackTier(item);
+
         if (!skuMap[item.productId]) {
           skuMap[item.productId] = {
             productId: item.productId,
             skuCode: item.skuCode,
             name: `${item.name} (₹${item.mrpPerPacket})`,
+            packTier,
+            uom,
             mrpPerPacket: item.mrpPerPacket,
-            strips: 0,
-            cartons: 0,
+            units: 0,
             packets: 0,
             revenue: 0,
           };
         }
-        skuMap[item.productId].strips += item.stripQty;
-        skuMap[item.productId].cartons += item.cartonQty;
+        skuMap[item.productId].units += qty;
         skuMap[item.productId].packets += item.totalPackets;
         skuMap[item.productId].revenue += item.lineSubtotal;
 
-        mrpMap[item.mrpPerPacket] = (mrpMap[item.mrpPerPacket] || 0) + item.lineSubtotal;
+        tierMap[packTier].revenue += item.lineSubtotal || 0;
+        tierMap[packTier].packets += item.totalPackets || 0;
       }
     }
 
@@ -93,9 +101,7 @@ router.get('/analytics', authenticate, requireRole('distributor'), async (req, r
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, 6);
 
-    const mrpBreakdown = Object.entries(mrpMap)
-      .filter(([, rev]) => rev > 0)
-      .map(([mrp, revenue]) => ({ mrp: Number(mrp), label: `₹${mrp} Pack`, revenue }));
+    const mrpBreakdown = PACK_TIERS.map((label) => tierMap[label]);
 
     // Retailer revenue ranking
     const retMap = {};
@@ -126,7 +132,7 @@ router.get('/analytics', authenticate, requireRole('distributor'), async (req, r
         deliveredRevenue,
         pendingValue,
         totalStrips,
-        totalCartons,
+        totalPieces,
         totalPackets,
         assignedRetailersCount: assignedRetailers.length,
       },

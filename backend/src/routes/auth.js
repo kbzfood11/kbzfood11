@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
 const store = require('../db/store');
 const { authenticate, signToken } = require('../middleware/auth');
+const { findDistributorForCity } = require('../utils/cityDistributor');
 
 const router = express.Router();
 
@@ -11,7 +12,7 @@ function sanitizeUser(user) {
   return safe;
 }
 
-// POST /api/auth/register
+// POST /api/auth/register (Public registration is strictly for Retailers)
 router.post('/register', async (req, res) => {
   try {
     const {
@@ -22,26 +23,49 @@ router.post('/register', async (req, res) => {
       shopName,
       phone,
       gstin = '',
-      zone = 'Central Zone',
+      zone = '',
+      city = '',
       address,
     } = req.body;
+
+    if (role !== 'retailer') {
+      return res.status(403).json({
+        error: 'Distributor accounts can only be created by the Super Admin.',
+      });
+    }
 
     if (!email || !password || !ownerName || !shopName || !phone) {
       return res.status(400).json({ error: 'Email, password, owner name, business name, and phone are required.' });
     }
 
+    const chosenCityRaw = String(city || address?.city || '').trim();
+    if (!chosenCityRaw) {
+      return res.status(400).json({ error: 'Please select a city to register your retail business.' });
+    }
+
+    const [cities, allUsers] = await Promise.all([
+      store.getAll('cities'),
+      store.getAll('users'),
+    ]);
+
+    const matchedCity = cities.find(
+      (c) => c.isActive !== false && c.name.toLowerCase() === chosenCityRaw.toLowerCase()
+    );
+    if (!matchedCity) {
+      return res.status(400).json({
+        error: 'Selected city is not available. Please pick a city configured by KBZ Super Admin.',
+      });
+    }
+
     const normalizedEmail = String(email).trim().toLowerCase();
-    const existing = await store.findOne('users', (u) => u.email.toLowerCase() === normalizedEmail);
+    const existing = allUsers.find((u) => u.email.toLowerCase() === normalizedEmail);
     if (existing) {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
 
-    if (!['retailer', 'distributor'].includes(role)) {
-      return res.status(400).json({ error: 'Role must be retailer or distributor.' });
-    }
-
+    const assignedDist = findDistributorForCity(matchedCity.name, allUsers);
     const passwordHash = await bcrypt.hash(password, 10);
-    const id = `${role === 'distributor' ? 'dist' : 'ret'}-${uuidv4().slice(0, 8)}`;
+    const id = `ret-${uuidv4().slice(0, 8)}`;
 
     const addresses = [];
     if (address && address.line1) {
@@ -52,8 +76,8 @@ router.post('/register', async (req, res) => {
         phone: address.phone || phone,
         line1: address.line1,
         line2: address.line2 || '',
-        city: address.city || '',
-        state: address.state || '',
+        city: matchedCity.name,
+        state: matchedCity.state,
         pincode: address.pincode || '',
         isDefault: true,
       });
@@ -63,43 +87,55 @@ router.post('/register', async (req, res) => {
       id,
       email: normalizedEmail,
       passwordHash,
-      role,
+      role: 'retailer',
       ownerName: ownerName.trim(),
       shopName: shopName.trim(),
       phone: phone.trim(),
       gstin: String(gstin).trim().toUpperCase(),
-      zone: zone.trim(),
-      assignedDistributorId: role === 'retailer' ? 'dist-1' : null,
-      creditLimit: role === 'retailer' ? 50000 : 0,
+      zone: zone.trim() || `${matchedCity.name} Zone`,
+      city: matchedCity.name,
+      state: matchedCity.state,
+      assignedDistributorId: assignedDist ? assignedDist.id : null,
+      creditLimit: 50000,
       addresses,
       createdAt: new Date().toISOString(),
     };
 
     await store.insert('users', newUser);
     const token = signToken(newUser);
-    return res.status(201).json({ token, user: sanitizeUser(newUser) });
+    return res.status(201).json({
+      token,
+      user: sanitizeUser(newUser),
+      assignedDistributorName: assignedDist ? assignedDist.shopName : null,
+    });
   } catch (err) {
     return res.status(500).json({ error: 'Registration failed', details: err.message });
   }
 });
 
-// POST /api/auth/login
+// POST /api/auth/login (Supports Email OR 8-Digit Distributor ID)
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required.' });
+    const { email, identifier, password } = req.body;
+    const rawLogin = String(identifier || email || '').trim();
+    if (!rawLogin || !password) {
+      return res.status(400).json({ error: 'Email / Distributor ID and password are required.' });
     }
 
-    const normalizedEmail = String(email).trim().toLowerCase();
-    const user = await store.findOne('users', (u) => u.email.toLowerCase() === normalizedEmail);
+    const normalized = rawLogin.toLowerCase();
+    const user = await store.findOne(
+      'users',
+      (u) =>
+        u.email.toLowerCase() === normalized ||
+        (u.distributorCode && String(u.distributorCode).trim() === rawLogin)
+    );
     if (!user) {
-      return res.status(401).json({ error: 'Invalid email or password.' });
+      return res.status(401).json({ error: 'Invalid credentials.' });
     }
 
     const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) {
-      return res.status(401).json({ error: 'Invalid email or password.' });
+      return res.status(401).json({ error: 'Invalid credentials.' });
     }
 
     const token = signToken(user);

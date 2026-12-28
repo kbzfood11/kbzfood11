@@ -4,25 +4,34 @@
     "slug": "kbz-foods-b2b",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/kbz-logo.png",
+    "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/images/kbz-logo.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#FAF7F2"
-    },
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/kbz-logo.png",
+        "foregroundImage": "./assets/images/icon.png",
         "backgroundColor": "#6B0F1A"
       }
     },
     "web": {
       "bundler": "metro",
       "favicon": "./assets/images/kbz-logo.png"
-    }
+    },
+    "plugins": [
+      "expo-font",
+      "expo-sharing",
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/kbz-logo.png",
+          "backgroundColor": "#FAF7F2",
+          "resizeMode": "contain",
+          "imageWidth": 220
+        }
+      ]
+    ]
   }
 }

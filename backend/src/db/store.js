@@ -12,7 +12,7 @@ function mergeMissingSeedRecords(local) {
   const seed = buildSeedData();
   let changed = false;
 
-  for (const col of ['users', 'categories', 'products', 'orders', 'notifications']) {
+  for (const col of ['users', 'cities', 'categories', 'products', 'orders', 'notifications']) {
     if (!Array.isArray(local[col])) {
       local[col] = [];
       changed = true;
@@ -26,10 +26,95 @@ function mergeMissingSeedRecords(local) {
     }
   }
 
-  // Backfill state on legacy users if missing
+  const seedUserMap = Object.fromEntries((seed.users || []).map((u) => [u.id, u]));
+
+  // Backfill state, city, distributorCode, assignedCity on legacy users if missing
   for (const u of local.users) {
     if (!u.state && u.addresses && u.addresses[0] && u.addresses[0].state) {
       u.state = u.addresses[0].state;
+      changed = true;
+    }
+    if (!u.city && u.addresses && u.addresses[0] && u.addresses[0].city) {
+      u.city = u.addresses[0].city;
+      changed = true;
+    }
+    const seedMatch = seedUserMap[u.id];
+    if (u.role === 'distributor') {
+      if (!u.distributorCode && seedMatch?.distributorCode) {
+        u.distributorCode = seedMatch.distributorCode;
+        changed = true;
+      }
+      if (!u.assignedCity && (seedMatch?.assignedCity || u.addresses?.[0]?.city)) {
+        u.assignedCity = seedMatch?.assignedCity || u.addresses[0].city;
+        changed = true;
+      }
+    }
+  }
+
+  const { resolvePackTier } = require('../utils/packTiers');
+
+  // Migrate legacy products to UOM (strips/pieces), GST-inclusive retailerRate, and 4 pack tiers (removing cartons)
+  const seedProductMap = Object.fromEntries((seed.products || []).map((p) => [p.id, p]));
+  for (const prod of local.products) {
+    const seedProd = seedProductMap[prod.id];
+    if (!prod.uom) {
+      prod.uom = seedProd?.uom || 'strips';
+      changed = true;
+    }
+    if (prod.packetsPerUnit === undefined) {
+      prod.packetsPerUnit =
+        seedProd?.packetsPerUnit ?? (prod.uom === 'pieces' ? 1 : prod.packetsPerStrip || 12);
+      changed = true;
+    }
+    if (prod.retailerRate === undefined) {
+      prod.retailerRate =
+        seedProd?.retailerRate ?? prod.retailerRatePerStrip ?? 0;
+      changed = true;
+    }
+    if (!prod.packTier) {
+      prod.packTier = seedProd?.packTier || resolvePackTier(prod);
+      changed = true;
+    }
+    if (
+      prod.stripsPerCarton !== undefined ||
+      prod.retailerRatePerCarton !== undefined ||
+      prod.gstPercent !== undefined
+    ) {
+      delete prod.stripsPerCarton;
+      delete prod.retailerRatePerCarton;
+      delete prod.retailerRatePerStrip;
+      delete prod.packetsPerStrip;
+      delete prod.gstPercent;
+      changed = true;
+    }
+  }
+
+  // Ensure legacy order items have uom, qty, unitRate, packTier for uniform reporting
+  for (const ord of local.orders) {
+    for (const item of ord.items || []) {
+      if (!item.uom) {
+        item.uom = 'strips';
+        changed = true;
+      }
+      if (item.qty === undefined) {
+        item.qty = item.stripQty || 1;
+        changed = true;
+      }
+      if (item.unitRate === undefined) {
+        item.unitRate = item.retailerRatePerStrip || 0;
+        changed = true;
+      }
+      if (item.packetsPerUnit === undefined) {
+        item.packetsPerUnit = item.packetsPerStrip || 12;
+        changed = true;
+      }
+      if (!item.packTier) {
+        item.packTier = resolvePackTier(item);
+        changed = true;
+      }
+    }
+    if (ord.totalPieces === undefined) {
+      ord.totalPieces = 0;
       changed = true;
     }
   }
@@ -135,7 +220,7 @@ async function remove(collection, id) {
 async function seedAll(force = false) {
   const seed = buildSeedData();
   if (isFirebaseEnabled && db) {
-    for (const col of ['users', 'categories', 'products', 'orders', 'notifications']) {
+    for (const col of ['users', 'cities', 'categories', 'products', 'orders', 'notifications']) {
       const snap = await db.collection(col).limit(1).get();
       if (snap.empty || force) {
         const batch = db.batch();

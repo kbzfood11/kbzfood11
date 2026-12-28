@@ -218,7 +218,7 @@ export const PanIndiaOrdersPage: React.FC<{ token: string }> = ({ token }) => {
                           </div>
                         </td>
                         <td style={{ fontSize: 12 }}>
-                          {ord.totalStrips}S • {ord.totalCartons}C
+                          {ord.totalStrips}S • {ord.totalPieces || 0}P
                           <div style={{ fontSize: 11, color: '#8E807B' }}>
                             {ord.totalPackets} pkts
                           </div>
@@ -288,8 +288,14 @@ export const PanIndiaOrdersPage: React.FC<{ token: string }> = ({ token }) => {
                                     }}
                                   >
                                     <span>
-                                      {it.name} (₹{it.mrpPerPacket}) — {it.stripQty}S /{' '}
-                                      {it.cartonQty}C
+                                      {it.name} (₹{it.mrpPerPacket}) — {it.qty}{' '}
+                                      {it.uom === 'pieces'
+                                        ? it.qty === 1
+                                          ? 'Piece'
+                                          : 'Pieces'
+                                        : it.qty === 1
+                                          ? 'Strip'
+                                          : 'Strips'}
                                     </span>
                                     <strong>{formatINR(it.lineSubtotal)}</strong>
                                   </div>

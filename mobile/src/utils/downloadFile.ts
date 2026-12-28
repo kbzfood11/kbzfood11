@@ -1,5 +1,5 @@
 import { Alert, Platform } from 'react-native';
-import * as FileSystem from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
 /**
@@ -24,16 +24,13 @@ export async function downloadRemoteFile(url: string, fileName: string): Promise
     return `Downloaded ${fileName}`;
   }
 
-  const localUri = `${FileSystem.documentDirectory}${fileName}`;
-  const result = await FileSystem.downloadAsync(url, localUri);
-  if (result.status !== 200) {
-    throw new Error(`Download failed (${result.status})`);
-  }
+  const targetFile = new File(Paths.document, fileName);
+  const downloaded = await File.downloadFileAsync(url, targetFile, { idempotent: true });
   const canShare = await Sharing.isAvailableAsync();
   if (canShare) {
-    await Sharing.shareAsync(result.uri);
+    await Sharing.shareAsync(downloaded.uri);
   } else {
-    Alert.alert('File Saved', `Saved to ${result.uri}`);
+    Alert.alert('File Saved', `Saved to ${downloaded.uri}`);
   }
   return `Saved ${fileName}`;
 }

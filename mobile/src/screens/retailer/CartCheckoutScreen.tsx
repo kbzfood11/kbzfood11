@@ -18,12 +18,6 @@ import { getProductImageSource } from '../../assets/productImages';
 import { EmptyState, FadeInView, formatINR, ScaleButton } from '../../components/LuxuryUI';
 import { Order, SavedAddress } from '../../types';
 
-const PAYMENT_MODES = [
-  'Credit / Khata (14 Days)',
-  'UPI on Delivery',
-  'Cash on Delivery',
-];
-
 export const CartCheckoutScreen: React.FC<{
   onBrowseCatalog: () => void;
   onOrderPlaced: () => void;
@@ -34,7 +28,6 @@ export const CartCheckoutScreen: React.FC<{
   const addresses = user?.addresses || [];
   const defaultAddr = addresses.find((a) => a.isDefault) || addresses[0];
   const [selectedAddressId, setSelectedAddressId] = useState<string>(defaultAddr?.id || '');
-  const [paymentMethod, setPaymentMethod] = useState(PAYMENT_MODES[0]);
   const [notes, setNotes] = useState('');
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState('');
@@ -76,12 +69,11 @@ export const CartCheckoutScreen: React.FC<{
       const payload = {
         addressId: chosenAddress.id,
         shippingAddress: chosenAddress,
-        paymentMethod,
+        paymentMethod: 'Offline Settlement',
         notes,
         items: cart.map((c) => ({
           productId: c.product.id,
-          stripQty: c.stripQty,
-          cartonQty: c.cartonQty,
+          qty: c.qty,
         })),
       };
       const res = await api.placeOrder(token, payload);
@@ -148,7 +140,7 @@ export const CartCheckoutScreen: React.FC<{
             <View style={styles.summaryLine}>
               <Text style={styles.summaryKey}>Volume</Text>
               <Text style={styles.summaryVal}>
-                {confirmedOrder.totalStrips} Strips • {confirmedOrder.totalCartons} Cartons (
+                {confirmedOrder.totalStrips} Strips • {confirmedOrder.totalPieces || 0} Pieces (
                 {confirmedOrder.totalPackets} pkts)
               </Text>
             </View>
@@ -192,7 +184,7 @@ export const CartCheckoutScreen: React.FC<{
         <EmptyState
           icon="bag-handle-outline"
           title="Your Trade Cart is Empty"
-          message="Add ₹5, ₹10, ₹20, or ₹50 KBZ namkeen strips and cartons from the catalog to place an order."
+          message="Add ₹5 Pack, ₹10 Pack, Family Pack, or Sweets SKUs from the catalog to place an order."
           actionLabel="Browse KBZ Catalog"
           onAction={onBrowseCatalog}
         />
@@ -212,10 +204,10 @@ export const CartCheckoutScreen: React.FC<{
           </TouchableOpacity>
         </View>
 
-        {cart.map(({ product, stripQty, cartonQty }) => {
-          const lineAmt =
-            stripQty * product.retailerRatePerStrip +
-            cartonQty * product.retailerRatePerCarton;
+        {cart.map(({ product, qty }) => {
+          const uom = product.uom === 'pieces' ? 'pieces' : 'strips';
+          const rate = Number(product.retailerRate ?? 0);
+          const lineAmt = qty * rate;
           return (
             <View key={product.id} style={styles.cartRow}>
               <Image
@@ -228,42 +220,29 @@ export const CartCheckoutScreen: React.FC<{
                   <Text style={styles.cartName}>
                     {product.name} (₹{product.mrpPerPacket})
                   </Text>
-                  <TouchableOpacity onPress={() => updateCartItem(product, 0, 0)}>
+                  <TouchableOpacity onPress={() => updateCartItem(product, 0)}>
                     <Ionicons name="trash-outline" size={17} color={COLORS.crimson} />
                   </TouchableOpacity>
                 </View>
-                <Text style={styles.cartSku}>{product.skuCode}</Text>
+                <Text style={styles.cartSku}>
+                  {formatINR(rate)}/{uom === 'pieces' ? 'pc' : 'strip'} (Incl. GST)
+                </Text>
 
                 <View style={styles.miniControlsRow}>
                   <View style={styles.miniControl}>
-                    <Text style={styles.miniLabel}>Strips:</Text>
+                    <Text style={styles.miniLabel}>
+                      {uom === 'pieces' ? 'Pieces:' : 'Strips:'}
+                    </Text>
                     <TouchableOpacity
                       style={styles.miniBtn}
-                      onPress={() => updateCartItem(product, stripQty - 1, cartonQty)}
+                      onPress={() => updateCartItem(product, qty - 1)}
                     >
                       <Ionicons name="remove" size={14} color={COLORS.maroon} />
                     </TouchableOpacity>
-                    <Text style={styles.miniVal}>{stripQty}</Text>
+                    <Text style={styles.miniVal}>{qty}</Text>
                     <TouchableOpacity
                       style={styles.miniBtn}
-                      onPress={() => updateCartItem(product, stripQty + 1, cartonQty)}
-                    >
-                      <Ionicons name="add" size={14} color={COLORS.maroon} />
-                    </TouchableOpacity>
-                  </View>
-
-                  <View style={styles.miniControl}>
-                    <Text style={styles.miniLabel}>Cartons:</Text>
-                    <TouchableOpacity
-                      style={styles.miniBtn}
-                      onPress={() => updateCartItem(product, stripQty, cartonQty - 1)}
-                    >
-                      <Ionicons name="remove" size={14} color={COLORS.maroon} />
-                    </TouchableOpacity>
-                    <Text style={styles.miniVal}>{cartonQty}</Text>
-                    <TouchableOpacity
-                      style={styles.miniBtn}
-                      onPress={() => updateCartItem(product, stripQty, cartonQty + 1)}
+                      onPress={() => updateCartItem(product, qty + 1)}
                     >
                       <Ionicons name="add" size={14} color={COLORS.maroon} />
                     </TouchableOpacity>
@@ -277,10 +256,10 @@ export const CartCheckoutScreen: React.FC<{
         })}
 
         {/* Saved Shipping Address Selector */}
-        <View style={[styles.sectionHeader, { marginTop: 18 }]}>
-          <View>
+        <View style={[styles.sectionHeader, { marginTop: 18, gap: 10 }]}>
+          <View style={{ flex: 1 }}>
             <Text style={styles.sectionTitle}>Select Shipping Address</Text>
-            <Text style={styles.sectionSub}>
+            <Text style={styles.sectionSub} numberOfLines={2}>
               GSTIN: {user?.gstin || 'Not set'} • {user?.shopName}
             </Text>
           </View>
@@ -333,29 +312,8 @@ export const CartCheckoutScreen: React.FC<{
           })
         )}
 
-        {/* Payment Method & Notes */}
-        <Text style={[styles.sectionTitle, { marginTop: 18, marginBottom: 10 }]}>
-          Payment Settlement
-        </Text>
-        <View style={styles.payRow}>
-          {PAYMENT_MODES.map((mode) => {
-            const active = paymentMethod === mode;
-            return (
-              <TouchableOpacity
-                key={mode}
-                style={[styles.payChip, active && styles.payChipActive]}
-                onPress={() => setPaymentMethod(mode)}
-              >
-                <Text style={[styles.payChipText, active && styles.payChipTextActive]}>
-                  {mode}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
         <TextInput
-          style={styles.notesInput}
+          style={[styles.notesInput, { marginTop: 10 }]}
           placeholder="Optional delivery note (e.g. Unload at back gate before 5 PM)"
           placeholderTextColor={COLORS.inkMuted}
           value={notes}
@@ -364,11 +322,11 @@ export const CartCheckoutScreen: React.FC<{
 
         {/* Bill Summary */}
         <View style={styles.billCard}>
-          <Text style={styles.billHeading}>Wholesale Invoice Summary</Text>
+          <Text style={styles.billHeading}>Wholesale Order Summary</Text>
           <View style={styles.summaryLine}>
-            <Text style={styles.summaryKey}>Total Strips / Cartons</Text>
+            <Text style={styles.summaryKey}>Total Strips / Pieces</Text>
             <Text style={styles.summaryVal}>
-              {cartSummary.totalStrips} Strips • {cartSummary.totalCartons} Cartons
+              {cartSummary.totalStrips} Strips • {cartSummary.totalPieces} Pieces
             </Text>
           </View>
           <View style={styles.summaryLine}>
@@ -376,12 +334,8 @@ export const CartCheckoutScreen: React.FC<{
             <Text style={styles.summaryVal}>{cartSummary.totalPackets} Packets</Text>
           </View>
           <View style={styles.summaryLine}>
-            <Text style={styles.summaryKey}>Retailer Subtotal</Text>
-            <Text style={styles.summaryVal}>{formatINR(cartSummary.subtotal)}</Text>
-          </View>
-          <View style={styles.summaryLine}>
-            <Text style={styles.summaryKey}>GST (12%)</Text>
-            <Text style={styles.summaryVal}>{formatINR(cartSummary.gstAmount)}</Text>
+            <Text style={styles.summaryKey}>Tax Policy</Text>
+            <Text style={styles.summaryVal}>Prices Inclusive of GST</Text>
           </View>
           <View style={styles.billDivider} />
           <View style={styles.summaryLine}>
@@ -546,6 +500,7 @@ const styles = StyleSheet.create({
   addAddrBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 4,
     backgroundColor: COLORS.goldSoft,
     borderWidth: 1,

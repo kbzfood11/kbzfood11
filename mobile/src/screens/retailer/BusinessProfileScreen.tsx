@@ -184,7 +184,7 @@ export const BusinessProfileScreen: React.FC = () => {
         {/* Saved Shipping Addresses */}
         <FadeInView delay={90} style={styles.card}>
           <View style={styles.cardHeader}>
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={styles.cardTitle}>Saved Shipping Addresses</Text>
               <Text style={styles.cardSub}>
                 Save shops & godowns as Address 1, Address 2 for 1-tap checkout
@@ -199,16 +199,18 @@ export const BusinessProfileScreen: React.FC = () => {
           {addresses.map((addr) => (
             <View key={addr.id} style={styles.addrBox}>
               <View style={styles.addrTop}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
                   <Ionicons name="location" size={16} color={COLORS.maroon} />
-                  <Text style={styles.addrTitle}>{addr.label}</Text>
+                  <Text style={styles.addrTitle} numberOfLines={2}>
+                    {addr.label}
+                  </Text>
                 </View>
                 {addr.isDefault ? (
-                  <View style={styles.defaultBadge}>
+                  <View style={[styles.defaultBadge, { flexShrink: 0 }]}>
                     <Text style={styles.defaultBadgeText}>Default</Text>
                   </View>
                 ) : (
-                  <TouchableOpacity onPress={() => handleSetDefault(addr.id)}>
+                  <TouchableOpacity style={{ flexShrink: 0 }} onPress={() => handleSetDefault(addr.id)}>
                     <Text style={styles.makeDefText}>Set Default</Text>
                   </TouchableOpacity>
                 )}
@@ -387,6 +389,7 @@ const styles = StyleSheet.create({
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 4,
     backgroundColor: COLORS.goldSoft,
     borderWidth: 1,
@@ -404,8 +407,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderLight,
   },
-  addrTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  addrTitle: { fontSize: 13.5, fontWeight: '800', color: COLORS.ink },
+  addrTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  addrTitle: { fontSize: 13.5, fontWeight: '800', color: COLORS.ink, flex: 1 },
   defaultBadge: {
     backgroundColor: COLORS.goldSoft,
     paddingHorizontal: 8,

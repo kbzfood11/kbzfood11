@@ -9,6 +9,7 @@ const { isFirebaseEnabled } = require('./config/firebase');
 const authRoutes = require('./routes/auth');
 const productRoutes = require('./routes/products');
 const categoryRoutes = require('./routes/categories');
+const cityRoutes = require('./routes/cities');
 const orderRoutes = require('./routes/orders');
 const distributorRoutes = require('./routes/distributor');
 const notificationRoutes = require('./routes/notifications');
@@ -39,6 +40,7 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/categories', categoryRoutes);
+app.use('/api/cities', cityRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/distributor', distributorRoutes);
 app.use('/api/notifications', notificationRoutes);

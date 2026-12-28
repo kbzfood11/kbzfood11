@@ -1,15 +1,23 @@
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 
 function resolveBaseUrl() {
   if (process.env.EXPO_PUBLIC_API_URL) {
     return process.env.EXPO_PUBLIC_API_URL;
   }
-  if (Platform.OS === 'android') {
-    return 'http://10.0.2.2:4000/api';
-  }
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     const host = window.location.hostname || 'localhost';
     return `http://${host}:4000/api`;
+  }
+  const hostUri = Constants.expoConfig?.hostUri;
+  if (hostUri) {
+    const lanHost = hostUri.split(':')[0];
+    if (lanHost) {
+      return `http://${lanHost}:4000/api`;
+    }
+  }
+  if (Platform.OS === 'android') {
+    return 'http://10.0.2.2:4000/api';
   }
   return 'http://localhost:4000/api';
 }
@@ -46,6 +54,9 @@ async function request<T>(
 }
 
 export const api = {
+  getCities: () =>
+    request<{ cities: Array<{ id: string; name: string; state: string }> }>('/cities'),
+
   login: (email: string, password: string) =>
     request<{ token: string; user: any }>('/auth/login', {
       method: 'POST',
@@ -76,11 +87,14 @@ export const api = {
   deleteAddress: (token: string, addressId: string) =>
     request<{ user: any }>(`/auth/addresses/${addressId}`, { method: 'DELETE', token }),
 
-  getProducts: (token: string, params?: { search?: string; category?: string; mrp?: string }) => {
+  getProducts: (
+    token: string,
+    params?: { search?: string; category?: string; packTier?: string }
+  ) => {
     const qs = new URLSearchParams();
     if (params?.search) qs.set('search', params.search);
     if (params?.category && params.category !== 'All') qs.set('category', params.category);
-    if (params?.mrp && params.mrp !== 'All') qs.set('mrp', params.mrp);
+    if (params?.packTier && params.packTier !== 'All') qs.set('packTier', params.packTier);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request<{ products: any[] }>(`/products${suffix}`, { token });
   },

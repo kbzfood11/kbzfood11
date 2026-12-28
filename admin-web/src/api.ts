@@ -80,6 +80,38 @@ export const adminApi = {
       body: { distributorId },
     }),
 
+  getCities: (token: string) =>
+    request<{ cities: any[] }>('/cities?includeInactive=true', { token }),
+
+  createCity: (token: string, payload: { name: string; state: string; isActive?: boolean }) =>
+    request<{ city: any }>('/cities', { method: 'POST', token, body: payload }),
+
+  updateCity: (token: string, id: string, payload: any) =>
+    request<{ city: any }>(`/cities/${id}`, { method: 'PUT', token, body: payload }),
+
+  deleteCity: (token: string, id: string) =>
+    request<{ deleted: boolean }>(`/cities/${id}`, { method: 'DELETE', token }),
+
+  createDistributor: (token: string, payload: any) =>
+    request<{
+      distributor: any;
+      credentials: { distributorCode: string; password: string };
+      linkedRetailersCount: number;
+    }>('/admin/distributors', { method: 'POST', token, body: payload }),
+
+  updateDistributor: (token: string, id: string, payload: any) =>
+    request<{ distributor: any }>(`/admin/distributors/${id}`, {
+      method: 'PUT',
+      token,
+      body: payload,
+    }),
+
+  changeDistributorPassword: (token: string, id: string, newPassword: string) =>
+    request<{ updated: boolean; distributorCode: string }>(
+      `/admin/distributors/${id}/password`,
+      { method: 'PATCH', token, body: { newPassword } }
+    ),
+
   getProducts: (token: string) =>
     request<{ products: any[] }>('/products?includeOutOfStock=true', { token }),
 

@@ -4,6 +4,7 @@ import {
   Animated,
   Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -17,12 +18,17 @@ import { COLORS, RADIUS, SHADOWS } from '../theme/tokens';
 import { KBZ_LOGO } from '../assets/productImages';
 import { useApp } from '../context/AppContext';
 import { ScaleButton } from '../components/LuxuryUI';
-import { UserRole } from '../types';
+import { api } from '../services/api';
+
+interface ServiceCity {
+  id: string;
+  name: string;
+  state: string;
+}
 
 export const AuthScreen: React.FC = () => {
   const { login, register } = useApp();
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [role, setRole] = useState<UserRole>('retailer');
   const [email, setEmail] = useState('retailer@kbzfoods.com');
   const [password, setPassword] = useState('kbz123');
   const [ownerName, setOwnerName] = useState('');
@@ -30,7 +36,9 @@ export const AuthScreen: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [gstin, setGstin] = useState('');
   const [addressLine1, setAddressLine1] = useState('');
-  const [city, setCity] = useState('');
+  const [cities, setCities] = useState<ServiceCity[]>([]);
+  const [selectedCity, setSelectedCity] = useState<ServiceCity | null>(null);
+  const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [pincode, setPincode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -38,7 +46,15 @@ export const AuthScreen: React.FC = () => {
   const logoScale = useRef(new Animated.Value(0.88)).current;
   const logoOpacity = useRef(new Animated.Value(0)).current;
 
+  const loadCities = async () => {
+    try {
+      const res = await api.getCities();
+      setCities(res.cities || []);
+    } catch {}
+  };
+
   useEffect(() => {
+    loadCities();
     Animated.parallel([
       Animated.spring(logoScale, {
         toValue: 1,
@@ -64,20 +80,24 @@ export const AuthScreen: React.FC = () => {
         if (!ownerName.trim() || !shopName.trim() || !phone.trim()) {
           throw new Error('Please fill Owner Name, Business Name, and Phone.');
         }
+        if (!selectedCity) {
+          throw new Error('Please select your business city from the available KBZ cities.');
+        }
         await register({
           email: email.trim(),
           password,
-          role,
+          role: 'retailer',
           ownerName: ownerName.trim(),
           shopName: shopName.trim(),
           phone: phone.trim(),
           gstin: gstin.trim(),
+          city: selectedCity.name,
           address: addressLine1.trim()
             ? {
                 label: 'Address 1 - Main Business',
                 line1: addressLine1.trim(),
-                city: city.trim() || 'Mumbai',
-                state: 'Maharashtra',
+                city: selectedCity.name,
+                state: selectedCity.state,
                 pincode: pincode.trim() || '400001',
               }
             : undefined,
@@ -120,7 +140,7 @@ export const AuthScreen: React.FC = () => {
           <Text style={styles.tagline}>B2B TRADE & DISTRIBUTION PORTAL</Text>
           <View style={styles.goldDivider} />
           <Text style={styles.heroSub}>
-            Premium Namkeen Strips, Cartons & Direct Territory Dispatch
+            Premium Namkeen Strips, Pieces &amp; Direct Territory Dispatch
           </Text>
         </Animated.View>
 
@@ -144,37 +164,26 @@ export const AuthScreen: React.FC = () => {
                 setEmail('');
                 setPassword('');
                 setError('');
+                loadCities();
               }}
             >
               <Text style={[styles.modeTabText, mode === 'register' && styles.modeTabTextActive]}>
-                Register Business
+                Register Retailer
               </Text>
             </TouchableOpacity>
           </View>
 
           {mode === 'register' && (
             <>
-              <Text style={styles.label}>Account Panel</Text>
-              <View style={styles.roleRow}>
-                {(['retailer', 'distributor'] as UserRole[]).map((r) => (
-                  <TouchableOpacity
-                    key={r}
-                    style={[styles.roleOption, role === r && styles.roleOptionActive]}
-                    onPress={() => setRole(r)}
-                  >
-                    <Ionicons
-                      name={r === 'retailer' ? 'storefront-outline' : 'car-outline'}
-                      size={17}
-                      color={role === r ? COLORS.maroon : COLORS.inkMuted}
-                    />
-                    <Text style={[styles.roleOptionText, role === r && styles.roleOptionTextActive]}>
-                      {r === 'retailer' ? 'Retailer Panel' : 'Distributor Panel'}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+              <View style={styles.retailerNotice}>
+                <Ionicons name="storefront-outline" size={16} color={COLORS.maroon} />
+                <Text style={styles.retailerNoticeText}>
+                  Retailer Onboarding — Select your city to automatically connect with your
+                  regional KBZ Distributor.
+                </Text>
               </View>
 
-              <Text style={styles.label}>Shop / Agency Name</Text>
+              <Text style={styles.label}>Shop / Retail Business Name *</Text>
               <TextInput
                 style={styles.input}
                 placeholder="e.g. Shree Ganesh Super Mart"
@@ -183,7 +192,7 @@ export const AuthScreen: React.FC = () => {
                 onChangeText={setShopName}
               />
 
-              <Text style={styles.label}>Owner / Contact Name</Text>
+              <Text style={styles.label}>Owner / Contact Name *</Text>
               <TextInput
                 style={styles.input}
                 placeholder="e.g. Suresh Agarwal"
@@ -194,7 +203,7 @@ export const AuthScreen: React.FC = () => {
 
               <View style={styles.twoCol}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>Phone Number</Text>
+                  <Text style={styles.label}>Phone Number *</Text>
                   <TextInput
                     style={styles.input}
                     placeholder="+91 98..."
@@ -227,15 +236,26 @@ export const AuthScreen: React.FC = () => {
               />
 
               <View style={styles.twoCol}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>City</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Mumbai"
-                    placeholderTextColor={COLORS.inkMuted}
-                    value={city}
-                    onChangeText={setCity}
-                  />
+                <View style={{ flex: 1.4 }}>
+                  <Text style={styles.label}>Select City *</Text>
+                  <TouchableOpacity
+                    style={styles.cityPickerBtn}
+                    onPress={() => {
+                      loadCities();
+                      setCityPickerOpen(true);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.cityPickerText,
+                        !selectedCity && { color: COLORS.inkMuted },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {selectedCity ? `${selectedCity.name} (${selectedCity.state})` : 'Choose City...'}
+                    </Text>
+                    <Ionicons name="chevron-down" size={16} color={COLORS.maroon} />
+                  </TouchableOpacity>
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.label}>Pincode</Text>
@@ -252,13 +272,15 @@ export const AuthScreen: React.FC = () => {
             </>
           )}
 
-          <Text style={styles.label}>Business Email</Text>
+          <Text style={styles.label}>
+            {mode === 'login' ? 'Email or 8-Digit Distributor ID' : 'Business Email *'}
+          </Text>
           <TextInput
             style={styles.input}
-            placeholder="retailer@kbzfoods.com"
+            placeholder={mode === 'login' ? 'retailer@kbzfoods.com or 10000001' : 'shop@example.com'}
             placeholderTextColor={COLORS.inkMuted}
             autoCapitalize="none"
-            keyboardType="email-address"
+            keyboardType={mode === 'login' ? 'default' : 'email-address'}
             value={email}
             onChangeText={setEmail}
           />
@@ -272,6 +294,12 @@ export const AuthScreen: React.FC = () => {
             value={password}
             onChangeText={setPassword}
           />
+
+          {mode === 'login' && (
+            <Text style={styles.distSignInNote}>
+              Distributors: sign in with the 8-Digit ID & password generated by KBZ Super Admin.
+            </Text>
+          )}
 
           {error ? (
             <View style={styles.errorBox}>
@@ -309,19 +337,70 @@ export const AuthScreen: React.FC = () => {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.demoBtn}
-                onPress={() => quickDemoLogin('distributor@kbzfoods.com')}
+                onPress={() => quickDemoLogin('10000001')}
                 disabled={loading}
               >
                 <Ionicons name="cube" size={16} color={COLORS.maroon} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.demoBtnHead}>Distributor Demo</Text>
-                  <Text style={styles.demoBtnSub}>Mahavir Agencies</Text>
+                  <Text style={styles.demoBtnSub}>ID: 10000001</Text>
                 </View>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </ScrollView>
+
+      {/* City Selector Modal */}
+      <Modal
+        visible={cityPickerOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setCityPickerOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>Select Your City</Text>
+                <Text style={styles.modalSub}>
+                  Cities enabled by KBZ Super Admin • Auto-assigns your Distributor
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setCityPickerOpen(false)}>
+                <Ionicons name="close" size={22} color={COLORS.ink} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 340 }}>
+              {cities.length === 0 ? (
+                <Text style={styles.noCitiesText}>
+                  No cities available yet. Contact KBZ Super Admin.
+                </Text>
+              ) : (
+                cities.map((c) => {
+                  const active = selectedCity?.id === c.id;
+                  return (
+                    <TouchableOpacity
+                      key={c.id}
+                      style={[styles.cityOption, active && styles.cityOptionActive]}
+                      onPress={() => {
+                        setSelectedCity(c);
+                        setCityPickerOpen(false);
+                      }}
+                    >
+                      <View>
+                        <Text style={styles.cityOptionName}>{c.name}</Text>
+                        <Text style={styles.cityOptionState}>{c.state}</Text>
+                      </View>
+                      {active && <Ionicons name="checkmark-circle" size={20} color={COLORS.maroon} />}
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 };
@@ -523,4 +602,86 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     color: COLORS.inkSecondary,
   },
+  retailerNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.goldSoft,
+    borderWidth: 1,
+    borderColor: COLORS.goldBorder,
+    padding: 10,
+    borderRadius: RADIUS.md,
+    marginBottom: 4,
+  },
+  retailerNoticeText: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: COLORS.maroonDeep,
+    lineHeight: 16,
+  },
+  cityPickerBtn: {
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  cityPickerText: {
+    fontSize: 13.5,
+    color: COLORS.ink,
+    fontWeight: '600',
+    flex: 1,
+  },
+  distSignInNote: {
+    marginTop: 8,
+    fontSize: 11.5,
+    color: COLORS.inkMuted,
+    fontStyle: 'italic',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(20,10,12,0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: RADIUS.xl,
+    borderTopRightRadius: RADIUS.xl,
+    padding: 20,
+    maxWidth: 520,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 14,
+  },
+  modalTitle: { fontSize: 17, fontWeight: '800', color: COLORS.ink },
+  modalSub: { fontSize: 11.5, color: COLORS.inkMuted, marginTop: 2 },
+  noCitiesText: { paddingVertical: 24, textAlign: 'center', color: COLORS.inkMuted },
+  cityOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 13,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    marginBottom: 8,
+  },
+  cityOptionActive: {
+    borderColor: COLORS.maroon,
+    backgroundColor: COLORS.maroonSoft,
+  },
+  cityOptionName: { fontSize: 14.5, fontWeight: '800', color: COLORS.ink },
+  cityOptionState: { fontSize: 11.5, color: COLORS.inkSecondary, marginTop: 2 },
 });

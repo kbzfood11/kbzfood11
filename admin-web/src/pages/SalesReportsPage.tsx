@@ -23,8 +23,9 @@ export const SalesReportsPage: React.FC<{
     kpis,
     stateBreakdown,
     cityBreakdown,
+    distributorCityReport = [],
     bestSellingSkus,
-    categoryBreakdown,
+    mrpBreakdown,
     distributorMetrics,
     retailerLeaderboard,
   } = overview;
@@ -111,7 +112,7 @@ export const SalesReportsPage: React.FC<{
           <div className="kpi-label">GROSS REVENUE (INCL. GST)</div>
           <div className="kpi-value">{formatINR(kpis.totalRevenue)}</div>
           <div className="kpi-sub">
-            Taxable: {formatINR(kpis.taxableSubtotal)} • GST: {formatINR(kpis.gstCollected)}
+            All Prices Inclusive of GST • Delivered: {formatINR(kpis.deliveredRevenue)}
           </div>
         </div>
         <div className="kpi-card">
@@ -141,9 +142,9 @@ export const SalesReportsPage: React.FC<{
           <div className="card-header">
             <div>
               <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <MapPin size={18} color="#6B0F1A" /> Location Sales Metrics (State & City)
+                <MapPin size={18} color="#6B0F1A" /> Added Cities Sales Metrics
               </h3>
-              <p className="card-sub">Pan-India geographic revenue breakdown</p>
+              <p className="card-sub">Revenue strictly from Super Admin added cities</p>
             </div>
           </div>
           <div className="table-wrap">
@@ -175,26 +176,26 @@ export const SalesReportsPage: React.FC<{
           </div>
         </div>
 
-        {/* Category Revenue Share */}
+        {/* Pack Revenue Share */}
         <div className="card" style={{ marginBottom: 0 }}>
           <div className="card-header">
             <div>
               <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <TrendingUp size={18} color="#6B0F1A" /> Category Revenue Metrics
+                <TrendingUp size={18} color="#6B0F1A" /> Pack Revenue Metrics
               </h3>
-              <p className="card-sub">Taxable wholesale contribution by category</p>
+              <p className="card-sub">GST-inclusive wholesale contribution by pack</p>
             </div>
           </div>
-          {categoryBreakdown.map((cat) => {
-            const totalCat = Math.max(1, categoryBreakdown.reduce((s, x) => s + x.revenue, 0));
-            const share = Math.round((cat.revenue / totalCat) * 100);
+          {mrpBreakdown.map((pack) => {
+            const totalPack = Math.max(1, mrpBreakdown.reduce((s, x) => s + x.revenue, 0));
+            const share = Math.round((pack.revenue / totalPack) * 100);
             return (
-              <div className="bar-row" key={cat.category}>
+              <div className="bar-row" key={pack.tier || pack.label}>
                 <div className="bar-head">
                   <span>
-                    {cat.category} ({share}%)
+                    {pack.label} ({share}%)
                   </span>
-                  <span style={{ color: '#6B0F1A' }}>{formatINR(cat.revenue)}</span>
+                  <span style={{ color: '#6B0F1A' }}>{formatINR(pack.revenue)}</span>
                 </div>
                 <div className="bar-track">
                   <div className="bar-fill" style={{ width: `${Math.max(8, share)}%` }} />
@@ -205,12 +206,71 @@ export const SalesReportsPage: React.FC<{
         </div>
       </div>
 
+      {/* Distributor City-Wise Report (Added Cities Only) */}
+      <div className="card" style={{ marginTop: 20 }}>
+        <div className="card-header">
+          <div>
+            <h3 className="card-title">Distributor City-Wise Report (Added Cities Only)</h3>
+            <p className="card-sub">
+              Distributor coverage, acceptance rate, fulfillment & revenue across Super Admin added
+              cities
+            </p>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table className="luxury-table">
+            <thead>
+              <tr>
+                <th>City / State</th>
+                <th>Distributor (8-Digit ID)</th>
+                <th>Retailers</th>
+                <th>Orders</th>
+                <th>Acceptance %</th>
+                <th>Fulfillment %</th>
+                <th>City Revenue</th>
+              </tr>
+            </thead>
+            <tbody>
+              {distributorCityReport.map((row, idx) => (
+                <tr key={`${row.city}-${row.distributorId || idx}`}>
+                  <td>
+                    <strong>{row.city}</strong>
+                    <div style={{ fontSize: 11.5, color: '#8E807B' }}>{row.state}</div>
+                  </td>
+                  <td>
+                    <strong>{row.distributorName}</strong>
+                    {row.distributorCode ? (
+                      <div style={{ fontSize: 11, color: '#8E807B' }}>
+                        ID: {row.distributorCode} • {row.phone}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td>{row.retailersCount}</td>
+                  <td>
+                    {row.ordersCount} ({row.deliveredCount} del)
+                  </td>
+                  <td>
+                    <span className="badge badge-delivered">{row.acceptanceRate}%</span>
+                  </td>
+                  <td>
+                    <span className="badge badge-accepted">{row.fulfillmentRate}%</span>
+                  </td>
+                  <td>
+                    <strong style={{ color: '#6B0F1A' }}>{formatINR(row.revenue)}</strong>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {/* Best Selling Product Metrics */}
       <div className="card" style={{ marginTop: 20 }}>
         <div className="card-header">
           <div>
             <h3 className="card-title">Best-Selling Product Metrics</h3>
-            <p className="card-sub">Full SKU ranking by revenue, strips, cartons & packet volume</p>
+            <p className="card-sub">Full SKU ranking by revenue, strips, pieces & packet volume</p>
           </div>
         </div>
         <div className="table-wrap">
@@ -219,10 +279,10 @@ export const SalesReportsPage: React.FC<{
               <tr>
                 <th>SKU Code</th>
                 <th>Product</th>
-                <th>Category</th>
-                <th>MRP</th>
+                <th>Pack / MRP</th>
+                <th>UOM</th>
                 <th>Strips</th>
-                <th>Cartons</th>
+                <th>Pieces</th>
                 <th>Packets</th>
                 <th>Revenue</th>
               </tr>
@@ -234,10 +294,13 @@ export const SalesReportsPage: React.FC<{
                   <td>
                     <strong>{sku.name}</strong>
                   </td>
-                  <td>{sku.category}</td>
-                  <td>₹{sku.mrpPerPacket}</td>
+                  <td>
+                    {sku.packTier || `₹${sku.mrpPerPacket}`}
+                    <div style={{ fontSize: 11, color: '#8E807B' }}>MRP ₹{sku.mrpPerPacket}</div>
+                  </td>
+                  <td style={{ textTransform: 'capitalize' }}>{sku.uom || 'strips'}</td>
                   <td>{sku.strips}</td>
-                  <td>{sku.cartons}</td>
+                  <td>{sku.pieces || 0}</td>
                   <td>{sku.packets.toLocaleString('en-IN')}</td>
                   <td>
                     <strong style={{ color: '#6B0F1A' }}>{formatINR(sku.revenue)}</strong>

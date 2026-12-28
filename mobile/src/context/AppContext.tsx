@@ -15,7 +15,7 @@ interface AppContextValue {
   unreadCount: number;
   cartSummary: {
     totalStrips: number;
-    totalCartons: number;
+    totalPieces: number;
     totalPackets: number;
     totalMrpValue: number;
     subtotal: number;
@@ -28,7 +28,7 @@ interface AppContextValue {
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   setUserDirect: (user: User) => void;
-  updateCartItem: (product: Product, stripQty: number, cartonQty: number) => void;
+  updateCartItem: (product: Product, qty: number) => void;
   clearCart: () => void;
   reorderFromPastOrder: (order: Order, products: Product[]) => void;
   refreshNotifications: () => Promise<void>;
@@ -70,7 +70,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           AsyncStorage.getItem(CART_KEY),
         ]);
         if (savedCart) {
-          setCart(JSON.parse(savedCart));
+          const parsedCart = JSON.parse(savedCart);
+          if (Array.isArray(parsedCart)) {
+            setCart(
+              parsedCart
+                .map((c: any) => ({
+                  product: c.product,
+                  qty: Math.max(0, Math.floor(Number(c.qty ?? c.stripQty ?? 0))),
+                }))
+                .filter((c: CartItem) => c.product && c.qty > 0)
+            );
+          }
         }
         if (savedToken) {
           const { user: fetchedUser } = await api.getMe(savedToken);
@@ -124,12 +134,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUser(res.user);
   };
 
-  const updateCartItem = (product: Product, stripQty: number, cartonQty: number) => {
-    const cleanStrip = Math.max(0, Math.floor(stripQty));
-    const cleanCarton = Math.max(0, Math.floor(cartonQty));
+  const updateCartItem = (product: Product, qty: number) => {
+    const cleanQty = Math.max(0, Math.floor(qty));
     const next = cart.filter((c) => c.product.id !== product.id);
-    if (cleanStrip > 0 || cleanCarton > 0) {
-      next.push({ product, stripQty: cleanStrip, cartonQty: cleanCarton });
+    if (cleanQty > 0) {
+      next.push({ product, qty: cleanQty });
     }
     persistCart(next);
   };
@@ -144,18 +153,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     for (const item of order.items) {
       const matched = productMap[item.productId];
       if (!matched) continue;
+      const addQty = Math.max(0, Math.floor(Number(item.qty ?? (item as any).stripQty ?? 0)));
+      if (addQty <= 0) continue;
       const existingIdx = next.findIndex((c) => c.product.id === matched.id);
       if (existingIdx >= 0) {
         next[existingIdx] = {
           product: matched,
-          stripQty: next[existingIdx].stripQty + item.stripQty,
-          cartonQty: next[existingIdx].cartonQty + item.cartonQty,
+          qty: next[existingIdx].qty + addQty,
         };
       } else {
         next.push({
           product: matched,
-          stripQty: item.stripQty,
-          cartonQty: item.cartonQty,
+          qty: addQty,
         });
       }
     }
@@ -176,28 +185,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const cartSummary = React.useMemo(() => {
     let totalStrips = 0;
-    let totalCartons = 0;
+    let totalPieces = 0;
     let totalPackets = 0;
     let totalMrpValue = 0;
     let subtotal = 0;
 
     for (const item of cart) {
-      totalStrips += item.stripQty;
-      totalCartons += item.cartonQty;
-      const pkts =
-        item.stripQty * item.product.packetsPerStrip +
-        item.cartonQty * item.product.stripsPerCarton * item.product.packetsPerStrip;
+      const uom = item.product.uom === 'pieces' ? 'pieces' : 'strips';
+      const packetsPerUnit = Number(item.product.packetsPerUnit ?? (uom === 'pieces' ? 1 : 12));
+      const rate = Number(
+        item.product.retailerRate ?? (item.product as any).retailerRatePerStrip ?? 0
+      );
+      if (uom === 'pieces') {
+        totalPieces += item.qty;
+      } else {
+        totalStrips += item.qty;
+      }
+      const pkts = item.qty * packetsPerUnit;
       totalPackets += pkts;
       totalMrpValue += pkts * item.product.mrpPerPacket;
-      subtotal +=
-        item.stripQty * item.product.retailerRatePerStrip +
-        item.cartonQty * item.product.retailerRatePerCarton;
+      subtotal += item.qty * rate;
     }
-    const gstAmount = Math.round(subtotal * 0.12);
-    const grandTotal = subtotal + gstAmount;
+    const gstAmount = 0;
+    const grandTotal = subtotal;
     return {
       totalStrips,
-      totalCartons,
+      totalPieces,
       totalPackets,
       totalMrpValue,
       subtotal,

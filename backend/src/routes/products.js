@@ -2,13 +2,14 @@ const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const store = require('../db/store');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { resolvePackTier } = require('../utils/packTiers');
 
 const router = express.Router();
 
 // GET /api/products
 router.get('/', authenticate, async (req, res) => {
   try {
-    const { search = '', category = 'All', mrp = 'All', includeOutOfStock = 'false' } = req.query;
+    const { search = '', category = 'All', packTier = 'All', includeOutOfStock = 'false' } = req.query;
     let products = await store.getAll('products');
 
     if (includeOutOfStock !== 'true') {
@@ -19,11 +20,8 @@ router.get('/', authenticate, async (req, res) => {
       products = products.filter((p) => p.category.toLowerCase() === String(category).toLowerCase());
     }
 
-    if (mrp && mrp !== 'All') {
-      const mrpNum = Number(mrp);
-      if (!Number.isNaN(mrpNum)) {
-        products = products.filter((p) => p.mrpPerPacket === mrpNum);
-      }
+    if (packTier && packTier !== 'All') {
+      products = products.filter((p) => resolvePackTier(p) === packTier);
     }
 
     if (search.trim()) {
@@ -66,13 +64,12 @@ router.post('/', authenticate, requireRole('super_admin'), async (req, res) => {
       name,
       subtitle = '',
       category = 'Bhujia & Sev',
+      packTier,
       mrpPerPacket,
       weightGrams = 30,
-      packetsPerStrip = 12,
-      stripsPerCarton = 12,
-      retailerRatePerStrip,
-      retailerRatePerCarton,
-      gstPercent = 12,
+      uom = 'strips',
+      packetsPerUnit,
+      retailerRate,
       hsnCode = '21069099',
       badge = 'New Launch',
       tags = [],
@@ -84,11 +81,19 @@ router.post('/', authenticate, requireRole('super_admin'), async (req, res) => {
       description = '',
     } = req.body;
 
-    if (!name || !skuCode || !mrpPerPacket || !retailerRatePerStrip || !retailerRatePerCarton) {
+    if (!name || !skuCode || !mrpPerPacket || !retailerRate) {
       return res.status(400).json({
-        error: 'SKU Code, Product Name, MRP, Rate per Strip, and Rate per Carton are required.',
+        error: 'SKU Code, Product Name, MRP, and Retailer Price (Incl. GST) are required.',
       });
     }
+
+    const cleanUom = uom === 'pieces' ? 'pieces' : 'strips';
+    const cleanPacketsPerUnit =
+      packetsPerUnit !== undefined && Number(packetsPerUnit) > 0
+        ? Number(packetsPerUnit)
+        : cleanUom === 'strips'
+        ? 12
+        : 1;
 
     const newProduct = {
       id: `sku-${uuidv4().slice(0, 8)}`,
@@ -96,13 +101,12 @@ router.post('/', authenticate, requireRole('super_admin'), async (req, res) => {
       name: String(name).trim(),
       subtitle: String(subtitle).trim(),
       category: String(category).trim(),
+      packTier: resolvePackTier({ packTier, category, name, mrpPerPacket }),
       mrpPerPacket: Number(mrpPerPacket),
       weightGrams: Number(weightGrams) || 30,
-      packetsPerStrip: Number(packetsPerStrip) || 12,
-      stripsPerCarton: Number(stripsPerCarton) || 12,
-      retailerRatePerStrip: Number(retailerRatePerStrip),
-      retailerRatePerCarton: Number(retailerRatePerCarton),
-      gstPercent: Number(gstPercent) || 12,
+      uom: cleanUom,
+      packetsPerUnit: cleanPacketsPerUnit,
+      retailerRate: Number(retailerRate),
       hsnCode: String(hsnCode).trim() || '21069099',
       badge: String(badge).trim() || 'Signature',
       tags: Array.isArray(tags)
@@ -136,15 +140,33 @@ router.put('/:id', authenticate, requireRole('super_admin'), async (req, res) =>
     }
 
     const patch = { ...req.body };
+    delete patch.stripsPerCarton;
+    delete patch.retailerRatePerCarton;
+    delete patch.gstPercent;
+
     if (patch.tags !== undefined && !Array.isArray(patch.tags)) {
       patch.tags = String(patch.tags)
         .split(',')
         .map((t) => t.trim())
         .filter(Boolean);
     }
-    ['mrpPerPacket', 'weightGrams', 'packetsPerStrip', 'stripsPerCarton', 'retailerRatePerStrip', 'retailerRatePerCarton', 'gstPercent', 'shelfLifeMonths'].forEach((numKey) => {
+    ['mrpPerPacket', 'weightGrams', 'packetsPerUnit', 'retailerRate', 'shelfLifeMonths'].forEach((numKey) => {
       if (patch[numKey] !== undefined) patch[numKey] = Number(patch[numKey]);
     });
+    if (patch.uom !== undefined) {
+      patch.uom = patch.uom === 'pieces' ? 'pieces' : 'strips';
+      if (patch.packetsPerUnit === undefined) {
+        patch.packetsPerUnit = patch.uom === 'strips' ? 12 : 1;
+      }
+    }
+    if (patch.packTier !== undefined || patch.category !== undefined || patch.mrpPerPacket !== undefined) {
+      patch.packTier = resolvePackTier({
+        packTier: patch.packTier ?? existing.packTier,
+        category: patch.category ?? existing.category,
+        name: patch.name ?? existing.name,
+        mrpPerPacket: patch.mrpPerPacket ?? existing.mrpPerPacket,
+      });
+    }
     patch.updatedAt = new Date().toISOString();
 
     const updated = await store.update('products', existing.id, patch);

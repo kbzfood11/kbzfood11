@@ -130,9 +130,9 @@ function generateOrderInvoicePdf(order, distributor, res) {
   doc.rect(left, y, pageWidth, 24).fill(MAROON_DEEP);
   doc.fillColor('#F6E7B4').font('Helvetica-Bold').fontSize(8.5);
   doc.text('SKU', left + 8, y + 7, { width: 65 });
-  doc.text('PRODUCT & MRP', left + 75, y + 7, { width: 175 });
-  doc.text('STRIPS', left + 255, y + 7, { width: 48, align: 'right' });
-  doc.text('CARTONS', left + 308, y + 7, { width: 52, align: 'right' });
+  doc.text('PRODUCT & MRP', left + 75, y + 7, { width: 185 });
+  doc.text('UOM', left + 265, y + 7, { width: 48, align: 'right' });
+  doc.text('QTY', left + 318, y + 7, { width: 42, align: 'right' });
   doc.text('PACKETS', left + 365, y + 7, { width: 55, align: 'right' });
   doc.text('AMOUNT', left + 425, y + 7, { width: pageWidth - 433, align: 'right' });
 
@@ -146,17 +146,20 @@ function generateOrderInvoicePdf(order, distributor, res) {
     doc.rect(left, y, pageWidth, 26).fill(rowBg);
     doc.moveTo(left, y + 26).lineTo(left + pageWidth, y + 26).strokeColor(BORDER).lineWidth(0.5).stroke();
 
+    const uomLabel = item.uom === 'pieces' ? 'Pieces' : 'Strips';
+    const qtyVal = Number(item.qty ?? item.stripQty ?? 0);
+
     doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(item.skuCode || '-', left + 8, y + 8, { width: 65 });
     doc
       .fillColor(INK)
       .font('Helvetica-Bold')
       .fontSize(8.5)
-      .text(`${item.name} (MRP Rs.${item.mrpPerPacket})`, left + 75, y + 8, { width: 175 });
-    doc.fillColor(INK).font('Helvetica').fontSize(8.5).text(String(item.stripQty || 0), left + 255, y + 8, {
+      .text(`${item.name} (MRP Rs.${item.mrpPerPacket})`, left + 75, y + 8, { width: 185 });
+    doc.fillColor(INK).font('Helvetica').fontSize(8.5).text(uomLabel, left + 265, y + 8, {
       width: 48,
       align: 'right',
     });
-    doc.text(String(item.cartonQty || 0), left + 308, y + 8, { width: 52, align: 'right' });
+    doc.text(String(qtyVal), left + 318, y + 8, { width: 42, align: 'right' });
     doc.text(String(item.totalPackets || 0), left + 365, y + 8, { width: 55, align: 'right' });
     doc.font('Helvetica-Bold').text(inr(item.lineSubtotal), left + 425, y + 8, {
       width: pageWidth - 433,
@@ -165,31 +168,25 @@ function generateOrderInvoicePdf(order, distributor, res) {
     y += 26;
   });
 
-  // Totals Summary Box
+  // Totals Summary Box (All Prices Inclusive of GST)
   y += 16;
   const sumW = 240;
   const sumX = left + pageWidth - sumW;
-  const cgst = Math.round((order.gstAmount || 0) / 2);
-  const sgst = (order.gstAmount || 0) - cgst;
 
-  doc.roundedRect(sumX, y, sumW, 108, 6).fillAndStroke(CREAM, GOLD);
+  doc.roundedRect(sumX, y, sumW, 88, 6).fillAndStroke(CREAM, GOLD);
   doc.fillColor(MUTED).font('Helvetica').fontSize(9);
-  doc.text('Taxable Subtotal', sumX + 14, y + 12);
-  doc.fillColor(INK).font('Helvetica-Bold').text(inr(order.subtotal), sumX + 14, y + 12, {
+  doc.text('Order Total (Incl. GST)', sumX + 14, y + 14);
+  doc.fillColor(INK).font('Helvetica-Bold').text(inr(order.subtotal), sumX + 14, y + 14, {
     width: sumW - 28,
     align: 'right',
   });
 
-  doc.fillColor(MUTED).font('Helvetica').text('CGST (6%)', sumX + 14, y + 30);
-  doc.fillColor(INK).text(inr(cgst), sumX + 14, y + 30, { width: sumW - 28, align: 'right' });
+  doc.fillColor(MUTED).font('Helvetica').fontSize(8).text('All SKU rates are inclusive of GST.', sumX + 14, y + 32);
 
-  doc.fillColor(MUTED).text('SGST (6%)', sumX + 14, y + 46);
-  doc.fillColor(INK).text(inr(sgst), sumX + 14, y + 46, { width: sumW - 28, align: 'right' });
+  doc.moveTo(sumX + 14, y + 48).lineTo(sumX + sumW - 14, y + 48).strokeColor(BORDER).lineWidth(1).stroke();
 
-  doc.moveTo(sumX + 14, y + 66).lineTo(sumX + sumW - 14, y + 66).strokeColor(BORDER).lineWidth(1).stroke();
-
-  doc.fillColor(MAROON).font('Helvetica-Bold').fontSize(11).text('GRAND TOTAL', sumX + 14, y + 76);
-  doc.fontSize(12).text(inr(order.grandTotal), sumX + 14, y + 75, {
+  doc.fillColor(MAROON).font('Helvetica-Bold').fontSize(11).text('GRAND TOTAL', sumX + 14, y + 58);
+  doc.fontSize(12).text(inr(order.grandTotal), sumX + 14, y + 57, {
     width: sumW - 28,
     align: 'right',
   });
@@ -201,7 +198,7 @@ function generateOrderInvoicePdf(order, distributor, res) {
     .fillColor(MUTED)
     .font('Helvetica')
     .fontSize(8.5)
-    .text(`Total Strips: ${order.totalStrips}   |   Total Cartons: ${order.totalCartons}`, left, y + 24)
+    .text(`Total Strips: ${order.totalStrips || 0}   |   Total Pieces: ${order.totalPieces || 0}`, left, y + 24)
     .text(`Total Retail Packets: ${order.totalPackets}`, left, y + 38)
     .text(`Total MRP Value: ${inr(order.totalMrpValue)}`, left, y + 52)
     .text(`Est. Retailer Margin: ${inr(retailMargin)}`, left, y + 66);

@@ -18,16 +18,14 @@ import { Product } from '../../types';
 import { getProductImageSource } from '../../assets/productImages';
 import { EmptyState, FadeInView, formatINR, ScaleButton } from '../../components/LuxuryUI';
 
-const MRP_FILTERS = ['All', '5', '10', '20', '50'];
+const PACK_TIER_FILTERS = ['All', '₹5 Pack', '₹10 Pack', 'Family Pack', 'Sweets'];
 
 export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart }) => {
   const { token, cart, cartSummary, updateCartItem } = useApp();
   const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<string[]>(['All', 'Bhujia & Sev', 'Mixtures', 'Dal & Nuts']);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [selectedMrp, setSelectedMrp] = useState('All');
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedPackTier, setSelectedPackTier] = useState('All');
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
 
   useEffect(() => {
@@ -36,15 +34,9 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
       if (!token) return;
       setLoading(true);
       try {
-        const [prodRes, catRes] = await Promise.all([
-          api.getProducts(token),
-          api.getCategories(token, true).catch(() => ({ categories: [] })),
-        ]);
+        const prodRes = await api.getProducts(token);
         if (active) {
           setProducts(prodRes.products);
-          if (catRes.categories && catRes.categories.length > 0) {
-            setCategories(['All', ...catRes.categories.map((c: any) => c.name)]);
-          }
         }
       } catch (e) {
         console.warn(e);
@@ -59,26 +51,23 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
 
   const filtered = useMemo(() => {
     return products.filter((p) => {
-      if (selectedMrp !== 'All' && p.mrpPerPacket !== Number(selectedMrp)) return false;
-      if (selectedCategory !== 'All' && p.category !== selectedCategory) return false;
+      if (selectedPackTier !== 'All' && (p.packTier || '₹10 Pack') !== selectedPackTier) {
+        return false;
+      }
       if (search.trim()) {
         const q = search.trim().toLowerCase();
         return (
           p.name.toLowerCase().includes(q) ||
-          p.subtitle.toLowerCase().includes(q) ||
-          p.skuCode.toLowerCase().includes(q)
+          p.subtitle.toLowerCase().includes(q)
         );
       }
       return true;
     });
-  }, [products, selectedMrp, selectedCategory, search]);
+  }, [products, selectedPackTier, search]);
 
   const getQty = (productId: string) => {
     const found = cart.find((c) => c.product.id === productId);
-    return {
-      stripQty: found?.stripQty || 0,
-      cartonQty: found?.cartonQty || 0,
-    };
+    return found?.qty || 0;
   };
 
   return (
@@ -90,21 +79,6 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Luxury Trade Hero Card */}
-        <FadeInView style={styles.heroBanner}>
-          <View style={styles.heroTopRow}>
-            <View style={styles.heroPill}>
-              <Ionicons name="sparkles" size={12} color={COLORS.goldBright} />
-              <Text style={styles.heroPillText}>SIGNATURE NAMKEEN CATALOG</Text>
-            </View>
-            <Text style={styles.heroBadgeRight}>12% GST • Direct Dispatch</Text>
-          </View>
-          <Text style={styles.heroTitle}>Order Fresh Strips & Cartons</Text>
-          <Text style={styles.heroDesc}>
-            High-velocity ₹5, ₹10, ₹20 & ₹50 SKUs engineered for maximum kirana shelf turnover.
-          </Text>
-        </FadeInView>
-
         {/* Search */}
         <View style={styles.searchWrap}>
           <Ionicons name="search-outline" size={18} color={COLORS.inkMuted} />
@@ -122,49 +96,30 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
           )}
         </View>
 
-        {/* MRP Tier Filter */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          {MRP_FILTERS.map((mrp) => {
-            const active = selectedMrp === mrp;
-            return (
-              <TouchableOpacity
-                key={mrp}
-                style={[styles.mrpChip, active && styles.mrpChipActive]}
-                onPress={() => setSelectedMrp(mrp)}
-              >
-                <Text style={[styles.mrpChipText, active && styles.mrpChipTextActive]}>
-                  {mrp === 'All' ? 'All MRP' : `₹${mrp} Pack`}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        {/* Category Filter */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          {categories.map((cat) => {
-            const active = selectedCategory === cat;
-            return (
-              <TouchableOpacity
-                key={cat}
-                style={[styles.catChip, active && styles.catChipActive]}
-                onPress={() => setSelectedCategory(cat)}
-              >
-                <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
-                  {cat}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        {/* Pack Tier Selection (Large & Clearly Visible) */}
+        <View style={styles.packSection}>
+          <View style={styles.packSectionHeader}>
+            <Text style={styles.packSectionTitle}>Select Pack</Text>
+            <Text style={styles.packSectionSub}>All Prices Inclusive of GST</Text>
+          </View>
+          <View style={styles.packGrid}>
+            {PACK_TIER_FILTERS.map((tier) => {
+              const active = selectedPackTier === tier;
+              return (
+                <TouchableOpacity
+                  key={tier}
+                  activeOpacity={0.85}
+                  style={[styles.mrpChip, active && styles.mrpChipActive]}
+                  onPress={() => setSelectedPackTier(tier)}
+                >
+                  <Text style={[styles.mrpChipText, active && styles.mrpChipTextActive]}>
+                    {tier === 'All' ? 'All Packs' : tier}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
 
         {loading ? (
           <View style={styles.loaderBox}>
@@ -175,25 +130,26 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
           <EmptyState
             icon="search-outline"
             title="No matching SKUs"
-            message="Try clearing your MRP tier or category filters."
+            message="Try clearing your pack filter or search query."
             actionLabel="Reset Filters"
             onAction={() => {
               setSearch('');
-              setSelectedMrp('All');
-              setSelectedCategory('All');
+              setSelectedPackTier('All');
             }}
           />
         ) : (
           filtered.map((item, idx) => {
-            const { stripQty, cartonQty } = getQty(item.id);
-            const inCart = stripQty > 0 || cartonQty > 0;
-            const totalItemPkts =
-              stripQty * item.packetsPerStrip +
-              cartonQty * item.stripsPerCarton * item.packetsPerStrip;
-            const mrpPerStrip = item.mrpPerPacket * item.packetsPerStrip;
-            const marginPct = Math.round(
-              ((mrpPerStrip - item.retailerRatePerStrip) / mrpPerStrip) * 100
-            );
+            const qty = getQty(item.id);
+            const uom = item.uom === 'pieces' ? 'pieces' : 'strips';
+            const packetsPerUnit = Number(item.packetsPerUnit ?? (uom === 'pieces' ? 1 : 12));
+            const unitRate = Number(item.retailerRate ?? 0);
+            const inCart = qty > 0;
+            const totalItemPkts = qty * packetsPerUnit;
+            const mrpPerUnit = item.mrpPerPacket * packetsPerUnit;
+            const marginPct =
+              mrpPerUnit > 0
+                ? Math.max(0, Math.round(((mrpPerUnit - unitRate) / mrpPerUnit) * 100))
+                : 0;
 
             return (
               <FadeInView key={item.id} delay={Math.min(idx * 45, 250)}>
@@ -216,7 +172,7 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
 
                     <View style={styles.skuInfo}>
                       <View style={styles.skuHeaderRow}>
-                        <Text style={styles.skuCode}>{item.skuCode}</Text>
+                        <Text style={styles.skuCode}>{item.packTier}</Text>
                         <View style={styles.badgePill}>
                           <Text style={styles.badgePillText}>{item.badge}</Text>
                         </View>
@@ -229,7 +185,9 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
 
                       <View style={styles.packMetaRow}>
                         <Text style={styles.packMeta}>
-                          {item.packetsPerStrip} pkts/strip • {item.stripsPerCarton} strips/ctn
+                          {uom === 'pieces'
+                            ? `UOM: Pieces (${packetsPerUnit} pc default) • ${item.packTier}`
+                            : `${packetsPerUnit} pkts/strip • ${item.packTier}`}
                         </Text>
                         <View style={styles.marginTag}>
                           <Text style={styles.marginTagText}>{marginPct}% Margin</Text>
@@ -238,53 +196,29 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
                     </View>
                   </TouchableOpacity>
 
-                  {/* Strip & Carton Stepper Controls */}
+                  {/* UOM Stepper Control (Strips or Pieces) */}
                   <View style={styles.controlsDivider} />
                   <View style={styles.qtyGrid}>
-                    {/* Strips Control */}
                     <View style={styles.unitBox}>
                       <View style={styles.unitLabelRow}>
-                        <Text style={styles.unitTitle}>Strips</Text>
+                        <Text style={styles.unitTitle}>
+                          {uom === 'pieces' ? 'Pieces (Default 1 Pc)' : 'Strips (12 Pkts/Strip)'}
+                        </Text>
                         <Text style={styles.unitPrice}>
-                          {formatINR(item.retailerRatePerStrip)}/strip
+                          {formatINR(unitRate)}/{uom === 'pieces' ? 'pc' : 'strip'} (Incl. GST)
                         </Text>
                       </View>
                       <View style={styles.stepper}>
                         <TouchableOpacity
                           style={styles.stepBtn}
-                          onPress={() => updateCartItem(item, stripQty - 1, cartonQty)}
+                          onPress={() => updateCartItem(item, qty - 1)}
                         >
                           <Ionicons name="remove" size={16} color={COLORS.maroon} />
                         </TouchableOpacity>
-                        <Text style={styles.stepVal}>{stripQty}</Text>
+                        <Text style={styles.stepVal}>{qty}</Text>
                         <TouchableOpacity
                           style={[styles.stepBtn, styles.stepBtnPlus]}
-                          onPress={() => updateCartItem(item, stripQty + 1, cartonQty)}
-                        >
-                          <Ionicons name="add" size={16} color={COLORS.white} />
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-
-                    {/* Cartons Control */}
-                    <View style={styles.unitBox}>
-                      <View style={styles.unitLabelRow}>
-                        <Text style={styles.unitTitle}>Cartons</Text>
-                        <Text style={styles.unitPrice}>
-                          {formatINR(item.retailerRatePerCarton)}/ctn
-                        </Text>
-                      </View>
-                      <View style={styles.stepper}>
-                        <TouchableOpacity
-                          style={styles.stepBtn}
-                          onPress={() => updateCartItem(item, stripQty, cartonQty - 1)}
-                        >
-                          <Ionicons name="remove" size={16} color={COLORS.maroon} />
-                        </TouchableOpacity>
-                        <Text style={styles.stepVal}>{cartonQty}</Text>
-                        <TouchableOpacity
-                          style={[styles.stepBtn, styles.stepBtnPlus]}
-                          onPress={() => updateCartItem(item, stripQty, cartonQty + 1)}
+                          onPress={() => updateCartItem(item, qty + 1)}
                         >
                           <Ionicons name="add" size={16} color={COLORS.white} />
                         </TouchableOpacity>
@@ -295,14 +229,17 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
                   {inCart && (
                     <View style={styles.lineFooter}>
                       <Text style={styles.lineFooterText}>
-                        In Cart: {totalItemPkts} packets
+                        In Cart: {qty}{' '}
+                        {uom === 'pieces'
+                          ? qty === 1
+                            ? 'piece'
+                            : 'pieces'
+                          : qty === 1
+                            ? 'strip'
+                            : 'strips'}{' '}
+                        ({totalItemPkts} pkts)
                       </Text>
-                      <Text style={styles.lineFooterAmt}>
-                        {formatINR(
-                          stripQty * item.retailerRatePerStrip +
-                            cartonQty * item.retailerRatePerCarton
-                        )}
-                      </Text>
+                      <Text style={styles.lineFooterAmt}>{formatINR(qty * unitRate)}</Text>
                     </View>
                   )}
                 </View>
@@ -318,10 +255,10 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
           <ScaleButton onPress={onGoToCart} style={styles.floatingBar}>
             <View style={{ flex: 1 }}>
               <Text style={styles.floatingTitle}>
-                {cartSummary.totalStrips} Strips • {cartSummary.totalCartons} Cartons
+                {cartSummary.totalStrips} Strips • {cartSummary.totalPieces} Pieces
               </Text>
               <Text style={styles.floatingSub}>
-                {cartSummary.totalPackets} pkts • Est. Total {formatINR(cartSummary.grandTotal)} (incl. GST)
+                {cartSummary.totalPackets} pkts • Total {formatINR(cartSummary.grandTotal)} (Incl. GST)
               </Text>
             </View>
             <View style={styles.floatingAction}>
@@ -356,9 +293,7 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
 
               <View style={styles.modalBody}>
                 <View style={styles.skuHeaderRow}>
-                  <Text style={styles.skuCode}>
-                    {detailProduct.skuCode} • HSN {detailProduct.hsnCode}
-                  </Text>
+                  <Text style={styles.skuCode}>{detailProduct.packTier}</Text>
                   <View style={styles.badgePill}>
                     <Text style={styles.badgePillText}>MRP ₹{detailProduct.mrpPerPacket}</Text>
                   </View>
@@ -373,12 +308,16 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
                     <Text style={styles.specVal}>{detailProduct.weightGrams}g</Text>
                   </View>
                   <View style={styles.specItem}>
-                    <Text style={styles.specLabel}>Strip Config</Text>
-                    <Text style={styles.specVal}>{detailProduct.packetsPerStrip} pkts</Text>
+                    <Text style={styles.specLabel}>Unit Measure</Text>
+                    <Text style={styles.specVal}>
+                      {detailProduct.uom === 'pieces'
+                        ? `Pieces (${detailProduct.packetsPerUnit || 1} pc)`
+                        : `Strips (${detailProduct.packetsPerUnit || 12} pkts)`}
+                    </Text>
                   </View>
                   <View style={styles.specItem}>
-                    <Text style={styles.specLabel}>Carton Config</Text>
-                    <Text style={styles.specVal}>{detailProduct.stripsPerCarton} strips</Text>
+                    <Text style={styles.specLabel}>Pack Tier</Text>
+                    <Text style={styles.specVal}>{detailProduct.packTier}</Text>
                   </View>
                   <View style={styles.specItem}>
                     <Text style={styles.specLabel}>Shelf Life</Text>
@@ -390,13 +329,14 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
                   style={styles.modalPrimaryBtn}
                   onPress={() => {
                     const q = getQty(detailProduct.id);
-                    updateCartItem(detailProduct, q.stripQty + 1, q.cartonQty);
+                    updateCartItem(detailProduct, q + 1);
                     setDetailProduct(null);
                   }}
                 >
                   <Ionicons name="add-circle-outline" size={18} color={COLORS.goldBright} />
                   <Text style={styles.modalPrimaryText}>
-                    Add 1 Strip ({formatINR(detailProduct.retailerRatePerStrip)})
+                    Add 1 {detailProduct.uom === 'pieces' ? 'Piece' : 'Strip'} (
+                    {formatINR(detailProduct.retailerRate)} Incl. GST)
                   </Text>
                 </ScaleButton>
               </View>
@@ -446,27 +386,58 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    marginBottom: 12,
+    paddingVertical: 11,
+    borderWidth: 2,
+    borderColor: COLORS.maroon,
+    marginBottom: 14,
+    ...SHADOWS.card,
   },
   searchInput: { flex: 1, fontSize: 13.5, color: COLORS.ink },
   filterRow: { gap: 8, paddingBottom: 10 },
+  packSection: {
+    marginBottom: 12,
+  },
+  packSectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+    paddingHorizontal: 2,
+  },
+  packSectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.ink,
+    letterSpacing: 0.2,
+  },
+  packSectionSub: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: COLORS.inkMuted,
+  },
+  packGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
   mrpChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: RADIUS.pill,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    minHeight: 46,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: RADIUS.md,
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: COLORS.border,
+    ...SHADOWS.card,
   },
   mrpChipActive: {
     backgroundColor: COLORS.maroon,
     borderColor: COLORS.gold,
   },
-  mrpChipText: { fontSize: 12.5, fontWeight: '700', color: COLORS.inkSecondary },
-  mrpChipTextActive: { color: COLORS.white },
+  mrpChipText: { fontSize: 15, fontWeight: '800', color: COLORS.ink },
+  mrpChipTextActive: { color: COLORS.white, fontWeight: '900' },
   catChip: {
     paddingHorizontal: 12,
     paddingVertical: 6,

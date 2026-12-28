@@ -45,12 +45,10 @@ router.get('/export', authenticate, requireRole('distributor'), async (req, res)
       'Delivery Address Label': o.shippingAddress?.label || '',
       'Delivery City': o.shippingAddress?.city || '',
       'Pincode': o.shippingAddress?.pincode || '',
-      'Total Strips': o.totalStrips,
-      'Total Cartons': o.totalCartons,
+      'Total Strips': o.totalStrips || 0,
+      'Total Pieces': o.totalPieces || 0,
       'Total Packets': o.totalPackets,
-      'Subtotal (INR)': o.subtotal,
-      'GST 12% (INR)': o.gstAmount,
-      'Grand Total (INR)': o.grandTotal,
+      'Grand Total (Incl. GST) (INR)': o.grandTotal,
       'Payment Method': o.paymentMethod,
       'Order Status': o.status.toUpperCase(),
       'Vehicle / Notes': o.deliveryVehicle || o.notes || '',
@@ -59,17 +57,20 @@ router.get('/export', authenticate, requireRole('distributor'), async (req, res)
     const lineItemRows = [];
     for (const o of orders) {
       for (const item of o.items || []) {
+        const uom = item.uom || 'strips';
+        const qty = Number(item.qty ?? item.stripQty ?? 0);
         lineItemRows.push({
           'Order Number': o.orderNumber,
           'Order Date': new Date(o.createdAt).toLocaleDateString('en-IN'),
           'Retailer Name': o.retailerName,
           'SKU Code': item.skuCode,
           'Product Name': item.name,
+          'Pack Tier': item.packTier || '',
           'MRP Per Packet (INR)': item.mrpPerPacket,
-          'Strips Qty': item.stripQty,
-          'Cartons Qty': item.cartonQty,
+          UOM: uom === 'pieces' ? 'Pieces' : 'Strips',
+          Qty: qty,
           'Total Packets': item.totalPackets,
-          'Line Subtotal (INR)': item.lineSubtotal,
+          'Line Total (Incl. GST) (INR)': item.lineSubtotal,
           'Order Status': o.status.toUpperCase(),
         });
       }

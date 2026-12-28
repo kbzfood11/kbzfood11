@@ -4,6 +4,8 @@ const store = require('../db/store');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { matchesDateFilter } = require('../utils/dateFilter');
 const { generateOrderInvoicePdf } = require('../utils/invoicePdf');
+const { findDistributorForCity } = require('../utils/cityDistributor');
+const { resolvePackTier } = require('../utils/packTiers');
 
 const router = express.Router();
 
@@ -55,53 +57,59 @@ router.post('/', authenticate, requireRole('retailer'), async (req, res) => {
       if (!product) {
         return res.status(400).json({ error: `Product ${reqItem.productId} not found.` });
       }
-      const stripQty = Math.max(0, Math.floor(Number(reqItem.stripQty || 0)));
-      const cartonQty = Math.max(0, Math.floor(Number(reqItem.cartonQty || 0)));
-      if (stripQty === 0 && cartonQty === 0) continue;
+      const qty = Math.max(0, Math.floor(Number(reqItem.qty ?? reqItem.stripQty ?? 0)));
+      if (qty === 0) continue;
 
-      const lineSubtotal =
-        stripQty * product.retailerRatePerStrip + cartonQty * product.retailerRatePerCarton;
-      const totalPackets =
-        stripQty * product.packetsPerStrip +
-        cartonQty * product.stripsPerCarton * product.packetsPerStrip;
+      const uom = product.uom === 'pieces' ? 'pieces' : 'strips';
+      const packetsPerUnit = Number(product.packetsPerUnit || (uom === 'strips' ? 12 : 1));
+      const unitRate = Number(product.retailerRate ?? product.retailerRatePerStrip ?? 0);
+      const lineSubtotal = qty * unitRate;
+      const totalPackets = qty * packetsPerUnit;
       const mrpValue = totalPackets * product.mrpPerPacket;
 
       orderItems.push({
         productId: product.id,
         skuCode: product.skuCode,
         name: product.name,
+        category: product.category,
+        packTier: resolvePackTier(product),
         mrpPerPacket: product.mrpPerPacket,
         weightGrams: product.weightGrams,
-        packetsPerStrip: product.packetsPerStrip,
-        stripsPerCarton: product.stripsPerCarton,
-        retailerRatePerStrip: product.retailerRatePerStrip,
-        retailerRatePerCarton: product.retailerRatePerCarton,
-        stripQty,
-        cartonQty,
+        uom,
+        packetsPerUnit,
+        unitRate,
+        qty,
         totalPackets,
         mrpValue,
         lineSubtotal,
-        gstPercent: product.gstPercent,
         imageKey: product.imageKey,
       });
     }
 
     if (orderItems.length === 0) {
-      return res.status(400).json({ error: 'Select at least 1 strip or carton to place an order.' });
+      return res.status(400).json({ error: 'Select at least 1 strip or piece to place an order.' });
     }
 
     const subtotal = orderItems.reduce((sum, i) => sum + i.lineSubtotal, 0);
-    const gstAmount = Math.round(subtotal * 0.12);
-    const grandTotal = subtotal + gstAmount;
-    const totalStrips = orderItems.reduce((sum, i) => sum + i.stripQty, 0);
-    const totalCartons = orderItems.reduce((sum, i) => sum + i.cartonQty, 0);
+    const gstAmount = 0; // All KBZ product prices are inclusive of GST
+    const grandTotal = subtotal;
+    const totalStrips = orderItems.reduce((sum, i) => sum + (i.uom === 'strips' ? i.qty : 0), 0);
+    const totalPieces = orderItems.reduce((sum, i) => sum + (i.uom === 'pieces' ? i.qty : 0), 0);
     const totalPackets = orderItems.reduce((sum, i) => sum + i.totalPackets, 0);
     const totalMrpValue = orderItems.reduce((sum, i) => sum + i.mrpValue, 0);
 
     const existingOrders = await store.getAll('orders');
     const nextNum = 1001 + existingOrders.length;
     const now = new Date().toISOString();
-    const distributorId = req.user.assignedDistributorId || 'dist-1';
+    let distributorId = req.user.assignedDistributorId;
+    if (!distributorId) {
+      const allUsers = await store.getAll('users');
+      const matchedDist = findDistributorForCity(
+        resolvedAddress?.city || req.user.city,
+        allUsers
+      );
+      distributorId = matchedDist ? matchedDist.id : 'dist-1';
+    }
 
     const newOrder = {
       id: `ord-${uuidv4().slice(0, 8)}`,
@@ -115,11 +123,12 @@ router.post('/', authenticate, requireRole('retailer'), async (req, res) => {
       shippingAddress: resolvedAddress,
       items: orderItems,
       totalStrips,
-      totalCartons,
+      totalPieces,
       totalPackets,
       totalMrpValue,
       subtotal,
       gstAmount,
+      gstIncluded: true,
       grandTotal,
       paymentMethod,
       notes: String(notes || '').trim(),
@@ -139,13 +148,17 @@ router.post('/', authenticate, requireRole('retailer'), async (req, res) => {
 
     await store.insert('orders', newOrder);
 
+    const volParts = [];
+    if (totalStrips > 0) volParts.push(`${totalStrips} strips`);
+    if (totalPieces > 0) volParts.push(`${totalPieces} pieces`);
+
     // Notify distributor
     await store.insert('notifications', {
       id: `notif-${uuidv4().slice(0, 8)}`,
       recipientId: distributorId,
       type: 'new_order',
       title: `New Order • ${newOrder.orderNumber}`,
-      message: `${req.user.shopName} placed an order for ${totalStrips} strips & ${totalCartons} cartons (₹${grandTotal.toLocaleString('en-IN')}).`,
+      message: `${req.user.shopName} placed an order for ${volParts.join(' & ') || `${totalPackets} packets`} (₹${grandTotal.toLocaleString('en-IN')}).`,
       orderId: newOrder.id,
       isRead: false,
       createdAt: now,

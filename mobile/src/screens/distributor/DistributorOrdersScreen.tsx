@@ -218,7 +218,7 @@ export const DistributorOrdersScreen: React.FC<{
                     <View style={{ alignItems: 'flex-end' }}>
                       <Text style={styles.amount}>{formatINR(ord.grandTotal)}</Text>
                       <Text style={styles.volText}>
-                        {ord.totalStrips} Strips • {ord.totalCartons} Ctn
+                        {ord.totalStrips} Strips • {ord.totalPieces || 0} Pcs
                       </Text>
                       <Text style={styles.pktText}>{ord.totalPackets} packets</Text>
                     </View>
@@ -249,7 +249,14 @@ export const DistributorOrdersScreen: React.FC<{
                           {item.name} (₹{item.mrpPerPacket})
                         </Text>
                         <Text style={styles.itemQty}>
-                          {item.stripQty}S / {item.cartonQty}C
+                          {item.qty}{' '}
+                          {item.uom === 'pieces'
+                            ? item.qty === 1
+                              ? 'Pc'
+                              : 'Pcs'
+                            : item.qty === 1
+                              ? 'Strip'
+                              : 'Strips'}
                         </Text>
                         <Text style={styles.itemVal}>{formatINR(item.lineSubtotal)}</Text>
                       </View>

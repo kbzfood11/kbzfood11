@@ -225,7 +225,7 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
                     <View style={{ alignItems: 'flex-end' }}>
                       <Text style={styles.orderAmt}>{formatINR(ord.grandTotal)}</Text>
                       <Text style={styles.orderVol}>
-                        {ord.totalStrips} Strips • {ord.totalCartons} Ctn
+                        {ord.totalStrips} Strips • {ord.totalPieces || 0} Pcs
                       </Text>
                     </View>
                   </TouchableOpacity>
@@ -267,7 +267,15 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
                               {item.name} (₹{item.mrpPerPacket})
                             </Text>
                             <Text style={styles.itemMeta}>
-                              {item.stripQty} Strips • {item.cartonQty} Cartons ({item.totalPackets} pkts)
+                              {item.qty}{' '}
+                              {item.uom === 'pieces'
+                                ? item.qty === 1
+                                  ? 'Piece'
+                                  : 'Pieces'
+                                : item.qty === 1
+                                  ? 'Strip'
+                                  : 'Strips'}{' '}
+                              ({item.totalPackets} pkts)
                             </Text>
                           </View>
                           <Text style={styles.itemAmt}>{formatINR(item.lineSubtotal)}</Text>
@@ -276,8 +284,7 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
 
                       <View style={styles.billMini}>
                         <Text style={styles.billMiniText}>
-                          Subtotal {formatINR(ord.subtotal)} + GST {formatINR(ord.gstAmount)} •{' '}
-                          {ord.paymentMethod}
+                          Total {formatINR(ord.grandTotal)} (Inclusive of GST)
                         </Text>
                       </View>
 
@@ -467,6 +474,8 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     justifyContent: 'space-between',
     alignItems: 'center',
   },
