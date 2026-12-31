@@ -2,6 +2,12 @@ const API_BASE =
   import.meta.env.VITE_API_URL ||
   `http://${typeof window !== 'undefined' ? window.location.hostname || 'localhost' : 'localhost'}:4000/api`;
 
+let onAdminUnauthorized: ((msg: string) => void) | null = null;
+
+export function setAdminUnauthorizedHandler(fn: ((msg: string) => void) | null) {
+  onAdminUnauthorized = fn;
+}
+
 async function request<T>(
   path: string,
   options: { method?: string; body?: any; token?: string | null } = {}
@@ -17,7 +23,12 @@ async function request<T>(
   });
 
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    if (res.status === 401 && token && !path.startsWith('/auth/login') && onAdminUnauthorized) {
+      onAdminUnauthorized('Session expired. Please sign in again.');
+    }
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
   return data as T;
 }
 
@@ -40,13 +51,22 @@ export const adminApi = {
 
   getOverview: (
     token: string,
-    params: { range?: string; date?: string; startDate?: string; endDate?: string } = {}
+    params: {
+      range?: string;
+      date?: string;
+      startDate?: string;
+      endDate?: string;
+      state?: string;
+      status?: string;
+    } = {}
   ) => {
     const qs = new URLSearchParams();
     if (params.range) qs.set('range', params.range);
     if (params.date) qs.set('date', params.date);
     if (params.startDate) qs.set('startDate', params.startDate);
     if (params.endDate) qs.set('endDate', params.endDate);
+    if (params.state && params.state !== 'All') qs.set('state', params.state);
+    if (params.status && params.status !== 'all') qs.set('status', params.status);
     return request<any>(`/admin/overview?${qs.toString()}`, { token });
   },
 
@@ -58,6 +78,7 @@ export const adminApi = {
       distributorId?: string;
       retailerId?: string;
       search?: string;
+      range?: string;
       date?: string;
       startDate?: string;
       endDate?: string;
@@ -78,6 +99,26 @@ export const adminApi = {
       method: 'PATCH',
       token,
       body: { distributorId },
+    }),
+
+  updateRetailer: (token: string, retailerId: string, payload: any) =>
+    request<{ retailer: any }>(`/admin/retailers/${retailerId}`, {
+      method: 'PUT',
+      token,
+      body: payload,
+    }),
+
+  setRetailerStatus: (token: string, retailerId: string, suspended: boolean) =>
+    request<{ retailer: any }>(`/admin/retailers/${retailerId}/status`, {
+      method: 'PATCH',
+      token,
+      body: { suspended },
+    }),
+
+  deleteRetailer: (token: string, retailerId: string) =>
+    request<{ deleted: boolean }>(`/admin/retailers/${retailerId}`, {
+      method: 'DELETE',
+      token,
     }),
 
   getCities: (token: string) =>
@@ -111,6 +152,21 @@ export const adminApi = {
       `/admin/distributors/${id}/password`,
       { method: 'PATCH', token, body: { newPassword } }
     ),
+
+  deleteDistributor: (token: string, id: string) =>
+    request<{ deleted: boolean }>(`/admin/distributors/${id}`, {
+      method: 'DELETE',
+      token,
+    }),
+
+  getSuperAdmins: (token: string) =>
+    request<{ admins: any[] }>('/admin/admins', { token }),
+
+  createSuperAdmin: (token: string, payload: { name: string; email: string; password: string }) =>
+    request<{ admin: any }>('/admin/admins', { method: 'POST', token, body: payload }),
+
+  deleteSuperAdmin: (token: string, id: string) =>
+    request<{ deleted: boolean }>(`/admin/admins/${id}`, { method: 'DELETE', token }),
 
   getProducts: (token: string) =>
     request<{ products: any[] }>('/products?includeOutOfStock=true', { token }),

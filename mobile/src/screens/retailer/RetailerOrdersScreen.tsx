@@ -42,10 +42,15 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [showStatsHelp, setShowStatsHelp] = useState(false);
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (silent = false) => {
     if (!token) return;
+    if (!silent) {
+      setLoadError('');
+    }
     try {
       const [ordRes, prodRes] = await Promise.all([
         api.getOrders(token, 'all', '', {
@@ -58,11 +63,12 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
       ]);
       setOrders(ordRes.orders);
       setProducts(prodRes.products);
+      setLoadError('');
       if (ordRes.orders.length > 0 && !expandedId) {
         setExpandedId(ordRes.orders[0].id);
       }
-    } catch (e) {
-      console.warn(e);
+    } catch (e: any) {
+      setLoadError(e.message || 'Unable to load orders.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -70,7 +76,9 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
   }, [token, dateFilter]);
 
   useEffect(() => {
-    loadData();
+    loadData(false);
+    const timer = setInterval(() => loadData(true), 12000);
+    return () => clearInterval(timer);
   }, [loadData]);
 
   const filteredOrders = useMemo(() => {
@@ -86,13 +94,13 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
   }, [orders, filter]);
 
   const stats = useMemo(() => {
-    const valid = orders.filter((o) => !['rejected', 'cancelled'].includes(o.status));
+    const valid = filteredOrders.filter((o) => !['rejected', 'cancelled'].includes(o.status));
     return {
-      totalCount: orders.length,
+      totalCount: valid.length,
       totalSpend: valid.reduce((s, o) => s + o.grandTotal, 0),
       totalPackets: valid.reduce((s, o) => s + o.totalPackets, 0),
     };
-  }, [orders]);
+  }, [filteredOrders]);
 
   const handleDownloadInvoice = async (order: Order) => {
     if (!token) return;
@@ -156,7 +164,7 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
         <FadeInView style={styles.statsStrip}>
           <View style={styles.statBox}>
             <Text style={styles.statVal}>{stats.totalCount}</Text>
-            <Text style={styles.statLabel}>Total Orders</Text>
+            <Text style={styles.statLabel}>Valid Orders</Text>
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statBox}>
@@ -168,28 +176,73 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
             <Text style={styles.statVal}>{stats.totalPackets.toLocaleString('en-IN')}</Text>
             <Text style={styles.statLabel}>Packets Stocked</Text>
           </View>
+          <TouchableOpacity
+            onPress={() => setShowStatsHelp((v) => !v)}
+            style={{ padding: 6, marginLeft: 2 }}
+            accessibilityLabel="How order totals are calculated"
+          >
+            <Ionicons name="help-circle-outline" size={18} color={COLORS.maroon} />
+          </TouchableOpacity>
         </FadeInView>
 
-        {/* Filter Segmented Control */}
-        <View style={styles.filterTabs}>
-          {[
-            { key: 'all', label: 'All Orders' },
-            { key: 'active', label: 'Track Active' },
-            { key: 'past', label: 'Past History' },
-          ].map((tab) => {
-            const active = filter === tab.key;
-            return (
-              <TouchableOpacity
-                key={tab.key}
-                style={[styles.filterTab, active && styles.filterTabActive]}
-                onPress={() => setFilter(tab.key as any)}
-              >
-                <Text style={[styles.filterTabText, active && styles.filterTabTextActive]}>
-                  {tab.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+        {showStatsHelp && (
+          <View
+            style={{
+              backgroundColor: COLORS.goldSoft,
+              borderColor: COLORS.goldBorder,
+              borderWidth: 1,
+              borderRadius: RADIUS.sm,
+              padding: 10,
+              marginBottom: 12,
+            }}
+          >
+            <Text style={{ fontSize: 11.5, color: COLORS.maroonDeep, lineHeight: 16 }}>
+              Totals reflect strictly valid (non-rejected, non-cancelled) orders currently shown
+              in the active tab ({filter === 'all' ? 'All Orders' : filter === 'active' ? 'Track Active' : 'Past History'}) and date filter. Rejected orders are excluded.
+            </Text>
+          </View>
+        )}
+
+        {/* Filter Segmented Control + Refresh */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+          <View style={[styles.filterTabs, { flex: 1, marginBottom: 0 }]}>
+            {[
+              { key: 'all', label: 'All Orders' },
+              { key: 'active', label: 'Track Active' },
+              { key: 'past', label: 'Past History' },
+            ].map((tab) => {
+              const active = filter === tab.key;
+              return (
+                <TouchableOpacity
+                  key={tab.key}
+                  style={[styles.filterTab, active && styles.filterTabActive]}
+                  onPress={() => setFilter(tab.key as any)}
+                >
+                  <Text style={[styles.filterTabText, active && styles.filterTabTextActive]}>
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <TouchableOpacity
+            onPress={() => {
+              setRefreshing(true);
+              loadData(true);
+            }}
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: RADIUS.md,
+              backgroundColor: COLORS.surface,
+              borderWidth: 1,
+              borderColor: COLORS.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="refresh" size={17} color={COLORS.maroon} />
+          </TouchableOpacity>
         </View>
 
         <DateRangeFilterBar value={dateFilter} onChange={setDateFilter} />
@@ -198,11 +251,37 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
           <View style={styles.loaderBox}>
             <ActivityIndicator size="large" color={COLORS.maroon} />
           </View>
+        ) : loadError && orders.length === 0 ? (
+          <EmptyState
+            icon="cloud-offline-outline"
+            title="Unable to Load Orders"
+            message={loadError}
+            actionLabel="Retry"
+            onAction={() => loadData(false)}
+          />
         ) : filteredOrders.length === 0 ? (
           <EmptyState
             icon="receipt-outline"
-            title="No orders in this view"
-            message="Place your first KBZ namkeen order from the catalog to track live dispatch."
+            title={
+              dateFilter.mode !== 'all'
+                ? filter === 'active'
+                  ? 'No active orders found for the selected date.'
+                  : filter === 'past'
+                    ? 'No past orders found for the selected date.'
+                    : 'No orders found for the selected date.'
+                : filter === 'active'
+                  ? 'No active orders currently in dispatch.'
+                  : filter === 'past'
+                    ? 'No past orders found yet.'
+                    : 'No orders in this view'
+            }
+            message={
+              dateFilter.mode !== 'all'
+                ? 'Try selecting All Dates or a different date range.'
+                : filter === 'all'
+                  ? 'Place your first KBZ namkeen order from the catalog to track live dispatch.'
+                  : 'Switch tabs or place a new order from the SKUs tab.'
+            }
           />
         ) : (
           filteredOrders.map((ord, idx) => {
@@ -287,6 +366,25 @@ export const RetailerOrdersScreen: React.FC<{ onGoToCart: () => void }> = ({ onG
                           Total {formatINR(ord.grandTotal)} (Inclusive of GST)
                         </Text>
                       </View>
+
+                      {ord.notes ? (
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 6,
+                            backgroundColor: COLORS.goldSoft,
+                            padding: 8,
+                            borderRadius: RADIUS.sm,
+                            marginTop: 6,
+                          }}
+                        >
+                          <Ionicons name="chatbubble-ellipses-outline" size={14} color={COLORS.maroon} />
+                          <Text style={{ fontSize: 11.5, color: COLORS.maroonDeep, flex: 1 }}>
+                            Delivery Note: {ord.notes}
+                          </Text>
+                        </View>
+                      ) : null}
 
                       <Text style={[styles.subHeading, { marginTop: 10 }]}>Status Timeline Log</Text>
                       {(ord.statusHistory || []).map((ev, i) => (

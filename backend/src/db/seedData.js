@@ -8,7 +8,7 @@ function daysAgo(days, hoursOffset = 10) {
 
 function buildSeedData() {
   const passwordHash = bcrypt.hashSync('kbz123', 10);
-  const adminPasswordHash = bcrypt.hashSync('kbzadmin123', 10);
+  const adminPasswordHash = bcrypt.hashSync('KBZ@#3355', 10);
 
   const cities = [
     {
@@ -51,7 +51,7 @@ function buildSeedData() {
   const users = [
     {
       id: 'admin-1',
-      email: 'admin@kbzfoods.com',
+      email: 'kbzfood1@gmail.com',
       passwordHash: adminPasswordHash,
       role: 'super_admin',
       ownerName: 'KBZ Corporate HQ',

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Edit3, ImagePlus, Plus, Trash2, X } from 'lucide-react';
 import { adminApi, resolveProductPhoto } from '../api';
 import { PackTier, Product, UomType } from '../types';
@@ -50,6 +51,7 @@ export const ProductsManagerPage: React.FC<{
   const [uploadingImg, setUploadingImg] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const filtered = useMemo(() => {
     return products.filter((p) => {
@@ -127,19 +129,39 @@ export const ProductsManagerPage: React.FC<{
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setError('');
+    const mrpNum = Number(form.mrpPerPacket);
+    const weightNum = Number(form.weightGrams || 30);
+    const rateNum = Number(form.retailerRate);
+    if (!Number.isFinite(mrpNum) || mrpNum <= 0 || !Number.isFinite(rateNum) || rateNum <= 0 || weightNum <= 0) {
+      setError('MRP, Rate, and Weight must be positive values greater than 0.');
+      return;
+    }
+
+    const cleanSku = form.skuCode.trim().toUpperCase();
+    const duplicate = products.find(
+      (p) =>
+        String(p.skuCode || '').trim().toUpperCase() === cleanSku &&
+        (!editing || p.id !== editing.id)
+    );
+    if (duplicate) {
+      setError(`SKU Code "${cleanSku}" already exists. Please use a unique SKU Code.`);
+      return;
+    }
+
+    setSaving(true);
     try {
       const payload = {
         ...form,
+        skuCode: cleanSku,
         category: form.packTier,
-        mrpPerPacket: Number(form.mrpPerPacket),
-        weightGrams: Number(form.weightGrams),
+        mrpPerPacket: mrpNum,
+        weightGrams: weightNum,
         uom: form.uom,
         packetsPerUnit: form.uom === 'pieces' ? Math.max(1, Number(form.packetsPerUnit) || 1) : 12,
-        retailerRate: Number(form.retailerRate),
+        retailerRate: rateNum,
         packTier: form.packTier,
-        shelfLifeMonths: Number(form.shelfLifeMonths),
+        shelfLifeMonths: Math.max(1, Number(form.shelfLifeMonths) || 6),
         tags: form.tags
           .split(',')
           .map((t) => t.trim())
@@ -160,18 +182,48 @@ export const ProductsManagerPage: React.FC<{
   };
 
   const handleToggleStock = async (p: Product) => {
-    await adminApi.updateProduct(token, p.id, { inStock: !p.inStock });
-    await onRefresh();
+    setActionError('');
+    try {
+      await adminApi.updateProduct(token, p.id, { inStock: !p.inStock });
+      await onRefresh();
+    } catch (err: any) {
+      setActionError(err.message || `Failed to update status for ${p.name}`);
+    }
   };
 
   const handleDelete = async (p: Product) => {
     if (!window.confirm(`Delete SKU ${p.name} (${p.skuCode})?`)) return;
-    await adminApi.deleteProduct(token, p.id);
-    await onRefresh();
+    setActionError('');
+    try {
+      await adminApi.deleteProduct(token, p.id);
+      await onRefresh();
+    } catch (err: any) {
+      setActionError(err.message || `Failed to delete SKU ${p.name}`);
+    }
   };
 
   return (
     <div className="fade-in">
+      {actionError && (
+        <div
+          className="card"
+          style={{
+            background: '#FCE8EA',
+            borderColor: '#B82835',
+            color: '#B82835',
+            fontWeight: 700,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <span>{actionError}</span>
+          <button className="btn btn-ghost" onClick={() => setActionError('')}>
+            <X size={15} />
+          </button>
+        </div>
+      )}
       <div className="card">
         <div className="card-header">
           <div>
@@ -213,6 +265,27 @@ export const ProductsManagerPage: React.FC<{
         </div>
       </div>
 
+      {filtered.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: '44px 24px', color: '#8E807B' }}>
+          <div style={{ fontSize: 16, fontWeight: 800, color: '#231B19', marginBottom: 6 }}>
+            No products (SKUs) found
+          </div>
+          <p style={{ fontSize: 13, margin: '0 0 14px' }}>
+            {search.trim()
+              ? `No SKUs matched "${search}"${packFilter !== 'All' ? ` in ${packFilter}` : ''}.`
+              : `No SKUs are currently in ${packFilter}.`}
+          </p>
+          <button
+            className="btn btn-ghost"
+            onClick={() => {
+              setSearch('');
+              setPackFilter('All');
+            }}
+          >
+            Reset Search &amp; Filters
+          </button>
+        </div>
+      ) : (
       <div className="sku-grid">
         {filtered.map((p) => (
           <div className="sku-card" key={p.id}>
@@ -325,23 +398,25 @@ export const ProductsManagerPage: React.FC<{
           </div>
         ))}
       </div>
+      )}
 
-      {/* Add / Edit Product Modal */}
-      {modalOpen && (
-        <div className="modal-backdrop">
-          <div className="modal-card">
-            <div className="card-header">
+      {/* Add / Edit Product Modal (Portaled to body so it always centers on viewport) */}
+      {modalOpen &&
+        createPortal(
+          <div className="modal-backdrop">
+            <form onSubmit={handleSave} className="modal-card modal-product">
+            <div className="modal-sticky-head">
               <div>
                 <h3 className="card-title">{editing ? `Edit ${editing.name}` : 'Create New Product SKU'}</h3>
                 <p className="card-sub">Changes reflect immediately in the Retailer catalog</p>
               </div>
-              <button className="btn btn-ghost" onClick={() => setModalOpen(false)}>
+              <button type="button" className="btn btn-ghost" onClick={() => setModalOpen(false)}>
                 <X size={17} />
               </button>
             </div>
 
-            <form onSubmit={handleSave} style={{ display: 'grid', gap: 12 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12 }}>
+            <div className="modal-scroll-body" style={{ display: 'grid', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
                 <div>
                   <label className="field-label">SKU Code *</label>
                   <input
@@ -349,7 +424,7 @@ export const ProductsManagerPage: React.FC<{
                     required
                     placeholder="KBZ-SV-10"
                     value={form.skuCode}
-                    onChange={(e) => setForm({ ...form, skuCode: e.target.value })}
+                    onChange={(e) => setForm({ ...form, skuCode: e.target.value.toUpperCase() })}
                   />
                 </div>
                 <div>
@@ -364,7 +439,7 @@ export const ProductsManagerPage: React.FC<{
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: 10 }}>
                 <div>
                   <label className="field-label">Pack *</label>
                   <select
@@ -397,6 +472,8 @@ export const ProductsManagerPage: React.FC<{
                     type="number"
                     className="input"
                     required
+                    min={1}
+                    step="any"
                     value={form.mrpPerPacket}
                     onChange={(e) => setForm({ ...form, mrpPerPacket: e.target.value })}
                   />
@@ -406,6 +483,7 @@ export const ProductsManagerPage: React.FC<{
                   <input
                     type="number"
                     className="input"
+                    min={1}
                     value={form.weightGrams}
                     onChange={(e) => setForm({ ...form, weightGrams: e.target.value })}
                   />
@@ -443,17 +521,19 @@ export const ProductsManagerPage: React.FC<{
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 1fr', gap: 10 }}>
                 <div>
                   <label className="field-label">
                     {form.uom === 'pieces'
-                      ? 'Rate per Piece (₹, Inclusive of GST) *'
-                      : 'Rate per Strip (₹, Inclusive of GST) *'}
+                      ? 'Rate / Piece (₹, Incl. GST) *'
+                      : 'Rate / Strip (₹, Incl. GST) *'}
                   </label>
                   <input
                     type="number"
                     className="input"
                     required
+                    min={1}
+                    step="any"
                     value={form.retailerRate}
                     onChange={(e) => setForm({ ...form, retailerRate: e.target.value })}
                   />
@@ -466,127 +546,125 @@ export const ProductsManagerPage: React.FC<{
                     onChange={(e) => setForm({ ...form, hsnCode: e.target.value })}
                   />
                 </div>
-              </div>
-              <div style={{ fontSize: 11.5, color: '#8E807B', marginTop: -4 }}>
-                All KBZ product prices are inclusive of GST. Retailers can adjust{' '}
-                {form.uom === 'pieces' ? 'piece' : 'strip'} quantity directly during ordering.
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12 }}>
                 <div>
                   <label className="field-label">Highlight Badge</label>
                   <input
                     className="input"
-                    placeholder="Bestseller, New Launch..."
+                    placeholder="Bestseller, New..."
                     value={form.badge}
                     onChange={(e) => setForm({ ...form, badge: e.target.value })}
                   />
                 </div>
-                <div>
-                  <label className="field-label">Tags (comma-separated)</label>
-                  <input
-                    className="input"
-                    placeholder="spicy, festive, fast-mover, tea-snack"
-                    value={form.tags}
-                    onChange={(e) => setForm({ ...form, tags: e.target.value })}
-                  />
-                </div>
               </div>
 
-              {/* Photo Upload + Studio Preset */}
-              <div
-                style={{
-                  background: '#FAF7F2',
-                  border: '1px solid #E8E0D5',
-                  borderRadius: 12,
-                  padding: 12,
-                }}
-              >
-                <label className="field-label">Product Photo</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-                  <img
-                    src={resolveProductPhoto({ imageUrl: form.imageUrl, imageKey: form.imageKey })}
-                    alt="Preview"
-                    style={{
-                      width: 72,
-                      height: 72,
-                      borderRadius: 10,
-                      objectFit: 'cover',
-                      border: '1px solid #E7D59C',
-                    }}
-                  />
-                  <div style={{ flex: 1, minWidth: 200, display: 'grid', gap: 8 }}>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <label className="btn btn-gold" style={{ cursor: 'pointer' }}>
-                        <ImagePlus size={15} /> {uploadingImg ? 'Uploading...' : 'Upload Photo'}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          hidden
-                          onChange={handlePhotoUpload}
-                        />
-                      </label>
-                      <select
-                        className="select"
-                        style={{ width: 170 }}
-                        value={form.imageKey}
-                        onChange={(e) =>
-                          setForm({ ...form, imageKey: e.target.value, imageUrl: '' })
-                        }
-                      >
-                        {PRESET_IMAGES.map((img) => (
-                          <option key={img.key} value={img.key}>
-                            Preset: {img.label}
-                          </option>
-                        ))}
-                      </select>
+              {/* Photo Upload + Description side by side to keep modal compact */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 10 }}>
+                <div
+                  style={{
+                    background: '#FAF7F2',
+                    border: '1px solid #E8E0D5',
+                    borderRadius: 12,
+                    padding: 10,
+                  }}
+                >
+                  <label className="field-label">Product Photo</label>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                    <img
+                      src={resolveProductPhoto({ imageUrl: form.imageUrl, imageKey: form.imageKey })}
+                      alt="Preview"
+                      style={{
+                        width: 56,
+                        height: 56,
+                        borderRadius: 8,
+                        objectFit: 'cover',
+                        border: '1px solid #E7D59C',
+                      }}
+                    />
+                    <div style={{ flex: 1, display: 'grid', gap: 6 }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <label className="btn btn-gold" style={{ cursor: 'pointer', padding: '6px 10px', fontSize: 12 }}>
+                          <ImagePlus size={14} /> {uploadingImg ? 'Uploading...' : 'Upload'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            hidden
+                            onChange={handlePhotoUpload}
+                          />
+                        </label>
+                        <select
+                          className="select"
+                          style={{ width: 130, padding: '5px 8px', fontSize: 12 }}
+                          value={form.imageKey}
+                          onChange={(e) =>
+                            setForm({ ...form, imageKey: e.target.value, imageUrl: '' })
+                          }
+                        >
+                          {PRESET_IMAGES.map((img) => (
+                            <option key={img.key} value={img.key}>
+                              {img.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <input
+                        className="input"
+                        style={{ padding: '6px 8px', fontSize: 12 }}
+                        placeholder="Or paste image URL..."
+                        value={form.imageUrl}
+                        onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
+                      />
                     </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gap: 6 }}>
+                  <div>
+                    <label className="field-label">Tags (comma-separated)</label>
                     <input
                       className="input"
-                      placeholder="Or paste custom image URL..."
-                      value={form.imageUrl}
-                      onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
+                      placeholder="spicy, festive, fast-mover"
+                      value={form.tags}
+                      onChange={(e) => setForm({ ...form, tags: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label">Description</label>
+                    <input
+                      className="input"
+                      placeholder="Crisp flavor profile, packaging details..."
+                      value={form.description}
+                      onChange={(e) => setForm({ ...form, description: e.target.value })}
                     />
                   </div>
                 </div>
               </div>
 
-              <div>
-                <label className="field-label">Description</label>
-                <textarea
-                  className="textarea"
-                  rows={3}
-                  placeholder="Describe flavor profile, packaging barrier, shelf turnover..."
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                />
-              </div>
-
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 700 }}>
                 <input
                   type="checkbox"
                   checked={form.inStock}
                   onChange={(e) => setForm({ ...form, inStock: e.target.checked })}
                 />
-                Product is In Stock & Visible to Retailers
+                Product is In Stock &amp; Visible to Retailers (Prices Inclusive of GST)
               </label>
 
               {error && (
                 <div style={{ color: '#B82835', fontSize: 13, fontWeight: 700 }}>{error}</div>
               )}
+            </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setModalOpen(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? 'Saving...' : editing ? 'Save SKU Changes' : 'Create Product SKU'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+            <div className="modal-sticky-foot">
+              <button type="button" className="btn btn-ghost" onClick={() => setModalOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {saving ? 'Saving...' : editing ? 'Save SKU Changes' : 'Create Product SKU'}
+              </button>
+            </div>
+          </form>
+        </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -32,6 +32,7 @@ export const CitiesManagerPage: React.FC<{
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const cityBreakdownMap = Object.fromEntries(
     (overview?.cityBreakdown || []).map((c) => [c.city.toLowerCase(), c])
@@ -75,20 +76,50 @@ export const CitiesManagerPage: React.FC<{
   };
 
   const handleToggleActive = async (city: City) => {
-    await adminApi.updateCity(token, city.id, { isActive: !(city.isActive !== false) });
-    await onRefresh();
+    setActionError('');
+    try {
+      await adminApi.updateCity(token, city.id, { isActive: !(city.isActive !== false) });
+      await onRefresh();
+    } catch (err: any) {
+      setActionError(err.message || `Failed to update city ${city.name}`);
+    }
   };
 
   const handleDelete = async (city: City) => {
     if (!window.confirm(`Remove city "${city.name}"? Retailers will no longer see it during registration.`)) {
       return;
     }
-    await adminApi.deleteCity(token, city.id);
-    await onRefresh();
+    setActionError('');
+    try {
+      await adminApi.deleteCity(token, city.id);
+      await onRefresh();
+    } catch (err: any) {
+      setActionError(err.message || `Failed to remove city ${city.name}`);
+    }
   };
 
   return (
     <div className="fade-in">
+      {actionError && (
+        <div
+          className="card"
+          style={{
+            background: '#FCE8EA',
+            borderColor: '#B82835',
+            color: '#B82835',
+            fontWeight: 700,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <span>{actionError}</span>
+          <button className="btn btn-ghost" onClick={() => setActionError('')}>
+            <X size={15} />
+          </button>
+        </div>
+      )}
       <div className="card">
         <div className="card-header" style={{ marginBottom: 0 }}>
           <div>

@@ -38,6 +38,7 @@ export const PanIndiaOrdersPage: React.FC<{ token: string }> = ({ token }) => {
         state: stateFilter,
         search,
         sort,
+        range: dateFilter.range,
         date: dateFilter.range === 'specific' ? dateFilter.date : '',
         startDate: dateFilter.range === 'custom' ? dateFilter.startDate : '',
         endDate: dateFilter.range === 'custom' ? dateFilter.endDate : '',

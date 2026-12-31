@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Modal,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -24,30 +25,40 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
   const { token, cart, cartSummary, updateCartItem } = useApp();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [selectedPackTier, setSelectedPackTier] = useState('All');
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
+  const loadProducts = useCallback(
+    async (silent = false) => {
       if (!token) return;
-      setLoading(true);
+      if (!silent) {
+        setLoading(true);
+        setLoadError('');
+      }
       try {
         const prodRes = await api.getProducts(token);
-        if (active) {
-          setProducts(prodRes.products);
+        setProducts(prodRes.products);
+        setLoadError('');
+      } catch (e: any) {
+        if (!silent || products.length === 0) {
+          setLoadError(e.message || 'Unable to load product catalog.');
         }
-      } catch (e) {
-        console.warn(e);
       } finally {
-        if (active) setLoading(false);
+        setLoading(false);
+        setRefreshing(false);
       }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [token]);
+    },
+    [token]
+  );
+
+  useEffect(() => {
+    loadProducts(false);
+    const timer = setInterval(() => loadProducts(true), 12000);
+    return () => clearInterval(timer);
+  }, [loadProducts]);
 
   const filtered = useMemo(() => {
     return products.filter((p) => {
@@ -77,6 +88,16 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
           styles.scroll,
           cartSummary.itemCount > 0 && { paddingBottom: 110 },
         ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              loadProducts(true);
+            }}
+            tintColor={COLORS.maroon}
+          />
+        }
         showsVerticalScrollIndicator={false}
       >
         {/* Search */}
@@ -99,8 +120,32 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
         {/* Pack Tier Selection (Large & Clearly Visible) */}
         <View style={styles.packSection}>
           <View style={styles.packSectionHeader}>
-            <Text style={styles.packSectionTitle}>Select Pack</Text>
-            <Text style={styles.packSectionSub}>All Prices Inclusive of GST</Text>
+            <View>
+              <Text style={styles.packSectionTitle}>Select Pack</Text>
+              <Text style={styles.packSectionSub}>All Prices Inclusive of GST</Text>
+            </View>
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                backgroundColor: COLORS.goldSoft,
+                borderWidth: 1,
+                borderColor: COLORS.goldBorder,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: RADIUS.pill,
+              }}
+              onPress={() => {
+                setRefreshing(true);
+                loadProducts(true);
+              }}
+            >
+              <Ionicons name="refresh" size={14} color={COLORS.maroon} />
+              <Text style={{ fontSize: 11.5, fontWeight: '800', color: COLORS.maroon }}>
+                {refreshing ? 'Syncing...' : 'Refresh'}
+              </Text>
+            </TouchableOpacity>
           </View>
           <View style={styles.packGrid}>
             {PACK_TIER_FILTERS.map((tier) => {
@@ -126,6 +171,14 @@ export const CatalogScreen: React.FC<{ onGoToCart: () => void }> = ({ onGoToCart
             <ActivityIndicator size="large" color={COLORS.maroon} />
             <Text style={styles.loaderText}>Curating KBZ SKUs...</Text>
           </View>
+        ) : loadError && products.length === 0 ? (
+          <EmptyState
+            icon="cloud-offline-outline"
+            title="Unable to Load Catalog"
+            message={loadError}
+            actionLabel="Retry"
+            onAction={() => loadProducts(false)}
+          />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon="search-outline"

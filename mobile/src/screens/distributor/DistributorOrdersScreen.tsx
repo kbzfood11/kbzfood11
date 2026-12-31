@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -28,7 +30,7 @@ import { DateFilterValue, DateRangeFilterBar } from '../../components/DateRangeF
 const REJECT_PRESETS = [
   'Insufficient SKU batch stock at depot',
   'Delivery route closed for today',
-  'Credit limit exceeded — settle previous bill',
+  'Outlet temporarily closed / unreachable',
   'Minimum order threshold not met',
 ];
 
@@ -49,6 +51,8 @@ export const DistributorOrdersScreen: React.FC<{
   });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   // Reject Modal
@@ -60,8 +64,9 @@ export const DistributorOrdersScreen: React.FC<{
   const [vehicleText, setVehicleText] = useState(user?.vehicleInfo || 'MH-02-BZ-8842');
   const [dispatchNote, setDispatchNote] = useState('');
 
-  const loadOrders = useCallback(async () => {
+  const loadOrders = useCallback(async (silent = false) => {
     if (!token) return;
+    if (!silent) setLoadError('');
     try {
       const res = await api.getOrders(token, 'all', filterRetailerId, {
         date: dateFilter.mode === 'specific' ? dateFilter.date : '',
@@ -70,8 +75,9 @@ export const DistributorOrdersScreen: React.FC<{
         sort: dateFilter.sort || 'newest',
       });
       setOrders(res.orders);
-    } catch (e) {
-      console.warn(e);
+      setLoadError('');
+    } catch (e: any) {
+      setLoadError(e.message || 'Unable to load distributor orders.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -79,8 +85,8 @@ export const DistributorOrdersScreen: React.FC<{
   }, [token, filterRetailerId, dateFilter]);
 
   useEffect(() => {
-    loadOrders();
-    const timer = setInterval(loadOrders, 12000);
+    loadOrders(false);
+    const timer = setInterval(() => loadOrders(true), 12000);
     return () => clearInterval(timer);
   }, [loadOrders]);
 
@@ -110,11 +116,15 @@ export const DistributorOrdersScreen: React.FC<{
   ) => {
     if (!token) return;
     setUpdatingId(order.id);
+    setActionError('');
     try {
       await api.updateOrderStatus(token, order.id, { status, ...extra });
-      await Promise.all([loadOrders(), refreshNotifications()]);
-    } catch (e) {
-      console.warn(e);
+      await Promise.all([loadOrders(true), refreshNotifications()]);
+    } catch (e: any) {
+      const msg = e.message || 'Failed to update order status. Please try again.';
+      setActionError(msg);
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert('Order Update Failed', msg);
     } finally {
       setUpdatingId(null);
     }
@@ -137,6 +147,30 @@ export const DistributorOrdersScreen: React.FC<{
         showsVerticalScrollIndicator={false}
       >
         {/* Live Notification Alert Strip */}
+        {actionError ? (
+          <View
+            style={{
+              backgroundColor: COLORS.crimsonSoft,
+              borderColor: COLORS.crimson,
+              borderWidth: 1,
+              borderRadius: RADIUS.md,
+              padding: 12,
+              marginBottom: 12,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '700', color: COLORS.crimson }}>
+              {actionError}
+            </Text>
+            <TouchableOpacity onPress={() => setActionError('')}>
+              <Ionicons name="close" size={16} color={COLORS.crimson} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
         {unreadCount > 0 && (
           <TouchableOpacity style={styles.notifBanner} onPress={onOpenNotifications}>
             <Ionicons name="notifications" size={18} color={COLORS.goldBright} />
@@ -187,6 +221,14 @@ export const DistributorOrdersScreen: React.FC<{
           <View style={styles.loaderBox}>
             <ActivityIndicator size="large" color={COLORS.maroon} />
           </View>
+        ) : loadError && orders.length === 0 ? (
+          <EmptyState
+            icon="cloud-offline-outline"
+            title="Unable to Load Orders"
+            message={loadError}
+            actionLabel="Retry"
+            onAction={() => loadOrders(false)}
+          />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon="checkmark-done-circle-outline"

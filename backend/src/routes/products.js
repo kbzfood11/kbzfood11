@@ -81,9 +81,27 @@ router.post('/', authenticate, requireRole('super_admin'), async (req, res) => {
       description = '',
     } = req.body;
 
-    if (!name || !skuCode || !mrpPerPacket || !retailerRate) {
+    if (!name || !skuCode || mrpPerPacket === undefined || retailerRate === undefined) {
       return res.status(400).json({
         error: 'SKU Code, Product Name, MRP, and Retailer Price (Incl. GST) are required.',
+      });
+    }
+
+    if (Number(retailerRate) <= 0 || Number(mrpPerPacket) <= 0 || Number(weightGrams || 30) <= 0) {
+      return res.status(400).json({
+        error: 'Price, MRP, and Weight must be positive numbers greater than 0.',
+      });
+    }
+
+    const cleanSku = String(skuCode).trim().toUpperCase();
+    const existingProducts = await store.getAll('products');
+    if (
+      existingProducts.some(
+        (p) => String(p.skuCode || '').trim().toUpperCase() === cleanSku
+      )
+    ) {
+      return res.status(409).json({
+        error: `SKU Code "${cleanSku}" already exists. Please use a unique SKU Code.`,
       });
     }
 
@@ -153,6 +171,33 @@ router.put('/:id', authenticate, requireRole('super_admin'), async (req, res) =>
     ['mrpPerPacket', 'weightGrams', 'packetsPerUnit', 'retailerRate', 'shelfLifeMonths'].forEach((numKey) => {
       if (patch[numKey] !== undefined) patch[numKey] = Number(patch[numKey]);
     });
+    if (
+      (patch.retailerRate !== undefined && patch.retailerRate <= 0) ||
+      (patch.mrpPerPacket !== undefined && patch.mrpPerPacket <= 0) ||
+      (patch.weightGrams !== undefined && patch.weightGrams <= 0) ||
+      (patch.packetsPerUnit !== undefined && patch.packetsPerUnit < 1)
+    ) {
+      return res.status(400).json({
+        error: 'Price, MRP, Weight, and Units must be positive numbers greater than 0.',
+      });
+    }
+    if (patch.skuCode !== undefined) {
+      const cleanSku = String(patch.skuCode).trim().toUpperCase();
+      patch.skuCode = cleanSku;
+      const existingSkuNorm = String(existing.skuCode || '').trim().toUpperCase();
+      if (cleanSku !== existingSkuNorm) {
+        const allProducts = await store.getAll('products');
+        if (
+          allProducts.some(
+            (p) => p.id !== existing.id && String(p.skuCode || '').trim().toUpperCase() === cleanSku
+          )
+        ) {
+          return res.status(409).json({
+            error: `SKU Code "${cleanSku}" already exists. Please use a unique SKU Code.`,
+          });
+        }
+      }
+    }
     if (patch.uom !== undefined) {
       patch.uom = patch.uom === 'pieces' ? 'pieces' : 'strips';
       if (patch.packetsPerUnit === undefined) {

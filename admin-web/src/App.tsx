@@ -10,7 +10,7 @@ import {
   ShoppingBag,
   Users,
 } from 'lucide-react';
-import { adminApi } from './api';
+import { adminApi, setAdminUnauthorizedHandler } from './api';
 import { AdminOverview, AdminUser, City, Product } from './types';
 import { AdminDateFilter } from './components/DateFilterStrip';
 import { OverviewAnalyticsPage } from './pages/OverviewAnalyticsPage';
@@ -19,18 +19,19 @@ import { DistributorsRetailersPage } from './pages/DistributorsRetailersPage';
 import { ProductsManagerPage } from './pages/ProductsManagerPage';
 import { CitiesManagerPage } from './pages/CitiesManagerPage';
 import { SalesReportsPage } from './pages/SalesReportsPage';
+import { SuperAdminsPage } from './pages/SuperAdminsPage';
 
 const TOKEN_KEY = 'kbz_super_admin_token';
 
-type NavTab = 'overview' | 'orders' | 'network' | 'cities' | 'products' | 'reports';
+type NavTab = 'overview' | 'orders' | 'network' | 'cities' | 'products' | 'reports' | 'admins';
 
 export function App() {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
   const [user, setUser] = useState<AdminUser | null>(null);
   const [authChecking, setAuthChecking] = useState(Boolean(localStorage.getItem(TOKEN_KEY)));
 
-  const [email, setEmail] = useState('admin@kbzfoods.com');
-  const [password, setPassword] = useState('kbzadmin123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [signingIn, setSigningIn] = useState(false);
 
@@ -45,6 +46,17 @@ export function App() {
   const [products, setProducts] = useState<Product[]>([]);
   const [cities, setCities] = useState<City[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+
+  useEffect(() => {
+    setAdminUnauthorizedHandler((msg) => {
+      localStorage.removeItem(TOKEN_KEY);
+      setToken(null);
+      setUser(null);
+      setOverview(null);
+      setAuthError(msg || 'Session expired. Please sign in again.');
+    });
+    return () => setAdminUnauthorizedHandler(null);
+  }, []);
 
   useEffect(() => {
     if (!token) {
@@ -181,19 +193,6 @@ export function App() {
               <ShieldCheck size={17} /> {signingIn ? 'Signing In...' : 'Enter Super Admin Console'}
             </button>
           </form>
-
-          <div
-            style={{
-              marginTop: 20,
-              paddingTop: 16,
-              borderTop: '1px solid #F1ECE4',
-              textAlign: 'center',
-              fontSize: 12,
-              color: '#8E807B',
-            }}
-          >
-            Demo Super Admin: <strong>admin@kbzfoods.com</strong> / <strong>kbzadmin123</strong>
-          </div>
         </div>
       </div>
     );
@@ -206,6 +205,7 @@ export function App() {
     { key: 'cities', label: 'Service Cities', icon: <MapPin size={18} /> },
     { key: 'products', label: 'Products (SKUs)', icon: <Package size={18} /> },
     { key: 'reports', label: 'Sales Analytics & Reports', icon: <BarChart3 size={18} /> },
+    { key: 'admins', label: 'Super Admins', icon: <ShieldCheck size={18} /> },
   ];
 
   const pageTitles: Record<NavTab, string> = {
@@ -215,6 +215,7 @@ export function App() {
     cities: 'Service Cities & Territory Controls',
     products: 'Products & SKU Pricing',
     reports: 'Sales Analytics & Reports',
+    admins: 'Super Admin Users & Access',
   };
 
   return (
@@ -317,6 +318,9 @@ export function App() {
               dateFilter={dateFilter}
               onChangeDateFilter={setDateFilter}
             />
+          )}
+          {activeTab === 'admins' && (
+            <SuperAdminsPage token={token} currentUserId={user.id} />
           )}
         </div>
       </main>

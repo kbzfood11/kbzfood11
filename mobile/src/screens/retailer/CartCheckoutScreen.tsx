@@ -43,6 +43,7 @@ export const CartCheckoutScreen: React.FC<{
   const [newCity, setNewCity] = useState('');
   const [newPincode, setNewPincode] = useState('');
   const [savingAddr, setSavingAddr] = useState(false);
+  const [addrError, setAddrError] = useState('');
 
   useEffect(() => {
     if (!selectedAddressId && addresses.length > 0) {
@@ -61,6 +62,11 @@ export const CartCheckoutScreen: React.FC<{
 
     if (!chosenAddress) {
       setError('Please add and select a shipping address before placing your order.');
+      return;
+    }
+
+    if (cartSummary.grandTotal > 50000) {
+      setError('Maximum ₹50,000 allowed per single order. Please reduce quantities to place this order.');
       return;
     }
 
@@ -89,17 +95,43 @@ export const CartCheckoutScreen: React.FC<{
   };
 
   const handleSaveNewAddress = async () => {
-    if (!token || !newLine1.trim() || !newCity.trim() || !newPincode.trim()) return;
+    if (!token) return;
+    setAddrError('');
+    if (!newLine1.trim() || !newCity.trim() || !newPincode.trim()) {
+      setAddrError('Please fill Shop / Street Line 1, City, and 6-digit Pincode.');
+      return;
+    }
+    const rawPhone = (newPhone.trim() || user?.phone || '').trim();
+    if (!rawPhone || /[a-zA-Z]/.test(rawPhone)) {
+      setAddrError('Please enter a valid 10-digit numeric phone number (no letters).');
+      return;
+    }
+    let phoneDigits = rawPhone.replace(/[\s\-()+]/g, '');
+    if (phoneDigits.startsWith('91') && phoneDigits.length === 12) phoneDigits = phoneDigits.slice(2);
+    if (!/^\d{10}$/.test(phoneDigits)) {
+      setAddrError('Phone number must be exactly 10 digits.');
+      return;
+    }
+    const cleanCity = newCity.trim();
+    if (cleanCity.length < 2 || !/[a-zA-Z]/.test(cleanCity) || /\d/.test(cleanCity)) {
+      setAddrError('City must contain valid letters only (no numbers).');
+      return;
+    }
+    if (!/^\d{6}$/.test(newPincode.trim())) {
+      setAddrError('Pincode must be exactly 6 numeric digits.');
+      return;
+    }
+
     setSavingAddr(true);
     try {
       const nextNum = addresses.length + 1;
       const res = await api.addAddress(token, {
         label: newLabel.trim() || `Address ${nextNum}`,
         contactName: newContact.trim() || user?.ownerName,
-        phone: newPhone.trim() || user?.phone,
+        phone: phoneDigits,
         line1: newLine1.trim(),
         line2: newLine2.trim(),
-        city: newCity.trim(),
+        city: cleanCity,
         state: 'Maharashtra',
         pincode: newPincode.trim(),
         isDefault: addresses.length === 0,
@@ -112,8 +144,9 @@ export const CartCheckoutScreen: React.FC<{
       setNewLine2('');
       setNewCity('');
       setNewPincode('');
+      setAddrError('');
     } catch (e: any) {
-      setError(e.message || 'Could not save address');
+      setAddrError(e.message || 'Could not save address');
     } finally {
       setSavingAddr(false);
     }
@@ -265,7 +298,10 @@ export const CartCheckoutScreen: React.FC<{
           </View>
           <TouchableOpacity
             style={styles.addAddrBtn}
-            onPress={() => setShowAddrModal(true)}
+            onPress={() => {
+              setAddrError('');
+              setShowAddrModal(true);
+            }}
           >
             <Ionicons name="add" size={15} color={COLORS.maroon} />
             <Text style={styles.addAddrText}>New Address</Text>
@@ -273,7 +309,13 @@ export const CartCheckoutScreen: React.FC<{
         </View>
 
         {addresses.length === 0 ? (
-          <TouchableOpacity style={styles.emptyAddrCard} onPress={() => setShowAddrModal(true)}>
+          <TouchableOpacity
+            style={styles.emptyAddrCard}
+            onPress={() => {
+              setAddrError('');
+              setShowAddrModal(true);
+            }}
+          >
             <Ionicons name="location-outline" size={22} color={COLORS.maroon} />
             <Text style={styles.emptyAddrText}>Tap to save your first shipping address</Text>
           </TouchableOpacity>
@@ -351,9 +393,38 @@ export const CartCheckoutScreen: React.FC<{
           </View>
         </View>
 
+        {cartSummary.grandTotal > 50000 && (
+          <View
+            style={{
+              backgroundColor: COLORS.crimsonSoft,
+              borderColor: COLORS.crimson,
+              borderWidth: 1,
+              borderRadius: RADIUS.md,
+              padding: 12,
+              marginBottom: 10,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <Ionicons name="alert-circle" size={18} color={COLORS.crimson} />
+            <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '700', color: COLORS.crimson }}>
+              Single order limit is ₹50,000. Reduce cart items by{' '}
+              {formatINR(cartSummary.grandTotal - 50000)} to place your order.
+            </Text>
+          </View>
+        )}
+
         {error ? <Text style={styles.errText}>{error}</Text> : null}
 
-        <ScaleButton onPress={handlePlaceOrder} disabled={placing} style={styles.placeBtn}>
+        <ScaleButton
+          onPress={handlePlaceOrder}
+          disabled={placing || cartSummary.grandTotal > 50000}
+          style={{
+            ...styles.placeBtn,
+            ...(cartSummary.grandTotal > 50000 ? { opacity: 0.55 } : {}),
+          }}
+        >
           {placing ? (
             <ActivityIndicator color={COLORS.white} />
           ) : (
@@ -434,6 +505,7 @@ export const CartCheckoutScreen: React.FC<{
                 onChangeText={setNewPincode}
               />
             </View>
+            {addrError ? <Text style={styles.errText}>{addrError}</Text> : null}
             <ScaleButton
               style={styles.placeBtn}
               onPress={handleSaveNewAddress}

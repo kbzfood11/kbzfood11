@@ -153,7 +153,8 @@ export interface RetailerLeaderboardItem {
   zone: string;
   state: string;
   city: string;
-  creditLimit: number;
+  creditLimit?: number;
+  isSuspended?: boolean;
   assignedDistributorId: string;
   assignedDistributorName: string;
   totalOrders: number;

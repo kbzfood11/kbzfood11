@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -22,24 +22,25 @@ export const AssignedRetailersScreen: React.FC<{
   const [retailers, setRetailers] = useState<User[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  const loadRetailers = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await api.getAssignedRetailers(token);
+      setRetailers(res.retailers);
+    } catch (e: any) {
+      setLoadError(e.message || 'Unable to load assigned retailers.');
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
 
   useEffect(() => {
-    let active = true;
-    (async () => {
-      if (!token) return;
-      try {
-        const res = await api.getAssignedRetailers(token);
-        if (active) setRetailers(res.retailers);
-      } catch (e) {
-        console.warn(e);
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [token]);
+    loadRetailers();
+  }, [loadRetailers]);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return retailers;
@@ -78,6 +79,14 @@ export const AssignedRetailersScreen: React.FC<{
           <View style={styles.loaderBox}>
             <ActivityIndicator size="large" color={COLORS.maroon} />
           </View>
+        ) : loadError ? (
+          <EmptyState
+            icon="cloud-offline-outline"
+            title="Unable to Load Retailers"
+            message={loadError}
+            actionLabel="Retry"
+            onAction={loadRetailers}
+          />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon="people-outline"

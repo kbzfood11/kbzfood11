@@ -1,9 +1,26 @@
-import React, { useState } from 'react';
-import { Download, FileSpreadsheet, MapPin, TrendingUp } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Download, FileSpreadsheet, HelpCircle, MapPin, TrendingUp } from 'lucide-react';
 import { adminApi } from '../api';
 import { AdminOverview } from '../types';
 import { AdminDateFilter, DateFilterStrip } from '../components/DateFilterStrip';
 import { formatINR } from './OverviewAnalyticsPage';
+
+const CalcHelpToggle: React.FC<{
+  id: string;
+  openId: string | null;
+  onToggle: (id: string) => void;
+  title?: string;
+}> = ({ id, openId, onToggle, title = 'How is this calculated?' }) => (
+  <button
+    type="button"
+    className="info-tip-btn"
+    title={title}
+    aria-label={title}
+    onClick={() => onToggle(openId === id ? '' : id)}
+  >
+    <HelpCircle size={13} />
+  </button>
+);
 
 export const SalesReportsPage: React.FC<{
   token: string;
@@ -13,11 +30,54 @@ export const SalesReportsPage: React.FC<{
 }> = ({ token, overview, dateFilter, onChangeDateFilter }) => {
   const [exportState, setExportState] = useState('All');
   const [exportStatus, setExportStatus] = useState('all');
+  const [filteredOverview, setFilteredOverview] = useState<
+    (AdminOverview & { availableStates?: string[] }) | null
+  >(null);
+  const [loadingReport, setLoadingReport] = useState(false);
+  const [openHelpId, setOpenHelpId] = useState<string | null>(null);
   const [dlMsg, setDlMsg] = useState('');
 
-  if (!overview) {
+  useEffect(() => {
+    if (exportState === 'All' && exportStatus === 'all') {
+      setFilteredOverview(null);
+      return;
+    }
+    let active = true;
+    setLoadingReport(true);
+    adminApi
+      .getOverview(token, {
+        range: dateFilter.range,
+        date: dateFilter.range === 'specific' ? dateFilter.date : '',
+        startDate: dateFilter.range === 'custom' ? dateFilter.startDate : '',
+        endDate: dateFilter.range === 'custom' ? dateFilter.endDate : '',
+        state: exportState,
+        status: exportStatus,
+      })
+      .then((res) => {
+        if (active) setFilteredOverview(res);
+      })
+      .catch(() => {
+        if (active) setFilteredOverview(null);
+      })
+      .finally(() => {
+        if (active) setLoadingReport(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, exportState, exportStatus, dateFilter]);
+
+  const activeData =
+    exportState === 'All' && exportStatus === 'all' ? overview : filteredOverview || overview;
+
+  if (!activeData) {
     return <div className="card">Loading Sales Analytics...</div>;
   }
+
+  const stateOptions =
+    (overview as any)?.availableStates ||
+    overview?.stateBreakdown?.map((s) => s.state) ||
+    [];
 
   const {
     kpis,
@@ -28,7 +88,7 @@ export const SalesReportsPage: React.FC<{
     mrpBreakdown,
     distributorMetrics,
     retailerLeaderboard,
-  } = overview;
+  } = activeData;
 
   const retailerMarginGenerated = Math.max(0, kpis.totalMrpValue - kpis.totalRevenue);
 
@@ -78,9 +138,9 @@ export const SalesReportsPage: React.FC<{
             onChange={(e) => setExportState(e.target.value)}
           >
             <option value="All">All Indian States</option>
-            {stateBreakdown.map((s) => (
-              <option key={s.state} value={s.state}>
-                {s.state}
+            {stateOptions.map((st: string) => (
+              <option key={st} value={st}>
+                {st}
               </option>
             ))}
           </select>
@@ -94,8 +154,15 @@ export const SalesReportsPage: React.FC<{
             <option value="all">All Order Statuses</option>
             <option value="delivered">Delivered Only</option>
             <option value="pending">Pending Only</option>
+            <option value="accepted">Accepted Only</option>
             <option value="out_for_delivery">Out for Delivery</option>
+            <option value="rejected">Rejected Only</option>
           </select>
+          {loadingReport && (
+            <span style={{ alignSelf: 'center', fontSize: 12, color: '#8E807B', fontWeight: 700 }}>
+              Updating analytics...
+            </span>
+          )}
         </div>
 
         <DateFilterStrip value={dateFilter} onChange={onChangeDateFilter} />
@@ -109,30 +176,62 @@ export const SalesReportsPage: React.FC<{
       {/* Revenue Metrics */}
       <div className="kpi-grid">
         <div className="kpi-card hero">
-          <div className="kpi-label">GROSS REVENUE (INCL. GST)</div>
+          <div className="kpi-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>GROSS REVENUE (INCL. GST)</span>
+            <CalcHelpToggle id="kpi-gross" openId={openHelpId} onToggle={setOpenHelpId} />
+          </div>
           <div className="kpi-value">{formatINR(kpis.totalRevenue)}</div>
           <div className="kpi-sub">
             All Prices Inclusive of GST • Delivered: {formatINR(kpis.deliveredRevenue)}
           </div>
+          {openHelpId === 'kpi-gross' && (
+            <div className="info-popover" style={{ color: '#231B19' }}>
+              <strong>Calculation:</strong> Sum of GST-inclusive <code>grandTotal</code> across valid orders (Pending, Accepted, Out for Delivery, Delivered). <strong>Rejected</strong> and <strong>Cancelled</strong> orders are excluded.
+            </div>
+          )}
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">AVERAGE ORDER VALUE</div>
+          <div className="kpi-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>AVERAGE ORDER VALUE</span>
+            <CalcHelpToggle id="kpi-aov" openId={openHelpId} onToggle={setOpenHelpId} />
+          </div>
           <div className="kpi-value" style={{ color: '#6B0F1A' }}>
             {formatINR(kpis.avgOrderValue)}
           </div>
-          <div className="kpi-sub">Across {kpis.totalOrders} orders</div>
+          <div className="kpi-sub">Across {kpis.totalOrders} total orders</div>
+          {openHelpId === 'kpi-aov' && (
+            <div className="info-popover">
+              <strong>Calculation:</strong> Gross Revenue ÷ Valid (non-rejected, non-cancelled) order count.
+            </div>
+          )}
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">MRP CONSUMER VALUE</div>
+          <div className="kpi-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>MRP CONSUMER VALUE</span>
+            <CalcHelpToggle id="kpi-mrp" openId={openHelpId} onToggle={setOpenHelpId} />
+          </div>
           <div className="kpi-value">{formatINR(kpis.totalMrpValue)}</div>
           <div className="kpi-sub">Retailer margin created: {formatINR(retailerMarginGenerated)}</div>
+          {openHelpId === 'kpi-mrp' && (
+            <div className="info-popover">
+              <strong>Calculation:</strong> Sum of retail MRP across valid orders. Margin = MRP Value − Gross Wholesale Revenue.
+            </div>
+          )}
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">DISTRIBUTOR ACCEPTANCE SLA</div>
+          <div className="kpi-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>DISTRIBUTOR ACCEPTANCE SLA</span>
+            <CalcHelpToggle id="kpi-sla" openId={openHelpId} onToggle={setOpenHelpId} />
+          </div>
           <div className="kpi-value" style={{ color: '#166548' }}>
             {kpis.overallAcceptanceRate}%
           </div>
           <div className="kpi-sub">{kpis.rejectedOrders} rejected orders in period</div>
+          {openHelpId === 'kpi-sla' && (
+            <div className="info-popover">
+              <strong>Calculation:</strong> Accepted Orders ÷ (Accepted + Rejected) × 100%. Pending &amp; Cancelled orders are excluded.
+            </div>
+          )}
         </div>
       </div>
 
@@ -142,11 +241,17 @@ export const SalesReportsPage: React.FC<{
           <div className="card-header">
             <div>
               <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <MapPin size={18} color="#6B0F1A" /> Added Cities Sales Metrics
+                <MapPin size={18} color="#6B0F1A" /> Added Cities Sales Metrics{' '}
+                <CalcHelpToggle id="cities-metrics" openId={openHelpId} onToggle={setOpenHelpId} />
               </h3>
               <p className="card-sub">Revenue strictly from Super Admin added cities</p>
             </div>
           </div>
+          {openHelpId === 'cities-metrics' && (
+            <div className="info-popover">
+              <strong>Calculation:</strong> Counts strictly <strong>valid orders</strong> (excludes Rejected and Cancelled) whose delivery city matches a Super Admin Added City.
+            </div>
+          )}
           <div className="table-wrap">
             <table className="luxury-table">
               <thead>
@@ -210,13 +315,21 @@ export const SalesReportsPage: React.FC<{
       <div className="card" style={{ marginTop: 20 }}>
         <div className="card-header">
           <div>
-            <h3 className="card-title">Distributor City-Wise Report (Added Cities Only)</h3>
+            <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              Distributor City-Wise Report (Added Cities Only){' '}
+              <CalcHelpToggle id="dist-city" openId={openHelpId} onToggle={setOpenHelpId} />
+            </h3>
             <p className="card-sub">
-              Distributor coverage, acceptance rate, fulfillment & revenue across Super Admin added
+              Distributor coverage, acceptance rate, fulfillment &amp; revenue across Super Admin added
               cities
             </p>
           </div>
         </div>
+        {openHelpId === 'dist-city' && (
+          <div className="info-popover">
+            <strong>Calculation:</strong> Orders &amp; City Revenue count <strong>valid orders</strong> (excluding Rejected &amp; Cancelled), matching Added Cities Sales Metrics. Acceptance % = Accepted ÷ (Accepted + Rejected). Fulfillment % = Delivered ÷ Accepted.
+          </div>
+        )}
         <div className="table-wrap">
           <table className="luxury-table">
             <thead>
@@ -269,10 +382,18 @@ export const SalesReportsPage: React.FC<{
       <div className="card" style={{ marginTop: 20 }}>
         <div className="card-header">
           <div>
-            <h3 className="card-title">Best-Selling Product Metrics</h3>
+            <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              Best-Selling Product Metrics{' '}
+              <CalcHelpToggle id="best-skus" openId={openHelpId} onToggle={setOpenHelpId} />
+            </h3>
             <p className="card-sub">Full SKU ranking by revenue, strips, pieces & packet volume</p>
           </div>
         </div>
+        {openHelpId === 'best-skus' && (
+          <div className="info-popover">
+            <strong>Calculation:</strong> Totals itemized SKU Strips, Pieces, Packets, and Revenue across valid (non-rejected, non-cancelled) orders in the active filter scope.
+          </div>
+        )}
         <div className="table-wrap">
           <table className="luxury-table">
             <thead>
@@ -299,8 +420,8 @@ export const SalesReportsPage: React.FC<{
                     <div style={{ fontSize: 11, color: '#8E807B' }}>MRP ₹{sku.mrpPerPacket}</div>
                   </td>
                   <td style={{ textTransform: 'capitalize' }}>{sku.uom || 'strips'}</td>
-                  <td>{sku.strips}</td>
-                  <td>{sku.pieces || 0}</td>
+                  <td>{sku.strips ?? 0}</td>
+                  <td>{sku.pieces ?? 0}</td>
                   <td>{sku.packets.toLocaleString('en-IN')}</td>
                   <td>
                     <strong style={{ color: '#6B0F1A' }}>{formatINR(sku.revenue)}</strong>
@@ -341,7 +462,15 @@ export const SalesReportsPage: React.FC<{
         </div>
 
         <div className="card" style={{ marginBottom: 0 }}>
-          <h3 className="card-title" style={{ marginBottom: 12 }}>Retailer Revenue Scorecard</h3>
+          <h3 className="card-title" style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+            Retailer Revenue Scorecard{' '}
+            <CalcHelpToggle id="ret-scorecard" openId={openHelpId} onToggle={setOpenHelpId} />
+          </h3>
+          {openHelpId === 'ret-scorecard' && (
+            <div className="info-popover">
+              <strong>Calculation:</strong> Both <strong>Orders</strong> and <strong>Revenue</strong> strictly count valid orders only (Rejected and Cancelled orders are excluded).
+            </div>
+          )}
           <div className="table-wrap">
             <table className="luxury-table">
               <thead>

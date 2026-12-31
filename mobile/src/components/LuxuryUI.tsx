@@ -162,14 +162,19 @@ export const OrderTimelineStepper: React.FC<{ status: OrderStatus }> = ({ status
         return (
           <View key={step.key} style={styles.stepCol}>
             <View style={styles.stepTrackRow}>
-              {index > 0 && (
-                <View
-                  style={[
-                    styles.stepLine,
-                    { backgroundColor: index <= currentIdx ? COLORS.gold : COLORS.border },
-                  ]}
-                />
-              )}
+              <View
+                style={[
+                  styles.stepLine,
+                  {
+                    backgroundColor:
+                      index === 0
+                        ? 'transparent'
+                        : index <= currentIdx
+                          ? COLORS.gold
+                          : COLORS.border,
+                  },
+                ]}
+              />
               {isCurrent ? (
                 <Animated.View
                   style={[
@@ -189,14 +194,19 @@ export const OrderTimelineStepper: React.FC<{ status: OrderStatus }> = ({ status
                   {isDone && <Ionicons name="checkmark" size={11} color={COLORS.white} />}
                 </View>
               )}
-              {index < TRACK_STEPS.length - 1 && (
-                <View
-                  style={[
-                    styles.stepLine,
-                    { backgroundColor: index < currentIdx ? COLORS.gold : COLORS.border },
-                  ]}
-                />
-              )}
+              <View
+                style={[
+                  styles.stepLine,
+                  {
+                    backgroundColor:
+                      index === TRACK_STEPS.length - 1
+                        ? 'transparent'
+                        : index < currentIdx
+                          ? COLORS.gold
+                          : COLORS.border,
+                  },
+                ]}
+              />
             </View>
             <Text
               style={[

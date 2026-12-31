@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Award,
+  Ban,
   Building2,
   CheckCircle2,
   Copy,
@@ -9,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Store,
+  Trash2,
   X,
 } from 'lucide-react';
 import { adminApi } from '../api';
@@ -61,6 +63,21 @@ export const DistributorsRetailersPage: React.FC<{
   const [newPassword, setNewPassword] = useState('');
   const [savingPwd, setSavingPwd] = useState(false);
   const [pwdMsg, setPwdMsg] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [deleteDistTarget, setDeleteDistTarget] = useState<DistributorMetric | null>(null);
+  const [deletingDist, setDeletingDist] = useState(false);
+
+  // Edit Retailer Modal
+  const [editingRet, setEditingRet] = useState<RetailerLeaderboardItem | null>(null);
+  const [retShopName, setRetShopName] = useState('');
+  const [retOwnerName, setRetOwnerName] = useState('');
+  const [retPhone, setRetPhone] = useState('');
+  const [retEmail, setRetEmail] = useState('');
+  const [retGstin, setRetGstin] = useState('');
+  const [retCity, setRetCity] = useState('');
+  const [retZone, setRetZone] = useState('');
+  const [savingRet, setSavingRet] = useState(false);
+  const [retError, setRetError] = useState('');
 
   const activeCities = cities.filter((c) => c.isActive !== false);
 
@@ -162,11 +179,15 @@ export const DistributorsRetailersPage: React.FC<{
     setPwdMsg('');
     try {
       await adminApi.changeDistributorPassword(token, pwdTarget.id, newPassword);
-      setPwdMsg(`Password updated for ID ${pwdTarget.distributorCode}`);
-      setTimeout(() => {
-        setPwdTarget(null);
-        setPwdMsg('');
-      }, 1100);
+      setCreatedCreds({
+        name: pwdTarget.shopName,
+        city: pwdTarget.assignedCity || pwdTarget.state,
+        distributorCode: pwdTarget.distributorCode,
+        password: newPassword.trim(),
+        linkedRetailersCount: 0,
+      });
+      setPwdTarget(null);
+      setPwdMsg('');
     } catch (err: any) {
       setPwdMsg(err.message || 'Failed to update password');
     } finally {
@@ -176,16 +197,115 @@ export const DistributorsRetailersPage: React.FC<{
 
   const handleReassign = async (retailerId: string, distributorId: string) => {
     setAssigningId(retailerId);
+    setActionError('');
     try {
       await adminApi.reassignRetailerDistributor(token, retailerId, distributorId);
       await onRefresh();
+    } catch (err: any) {
+      setActionError(err.message || 'Failed to reassign distributor');
     } finally {
       setAssigningId(null);
     }
   };
 
+  const openEditRet = (r: RetailerLeaderboardItem) => {
+    setEditingRet(r);
+    setRetShopName(r.shopName);
+    setRetOwnerName(r.ownerName);
+    setRetPhone(r.phone);
+    setRetEmail(r.email);
+    setRetGstin(r.gstin || '');
+    setRetCity(r.city || activeCities[0]?.name || '');
+    setRetZone(r.zone || '');
+    setRetError('');
+  };
+
+  const handleSaveRet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRet) return;
+    setSavingRet(true);
+    setRetError('');
+    try {
+      await adminApi.updateRetailer(token, editingRet.id, {
+        shopName: retShopName,
+        ownerName: retOwnerName,
+        phone: retPhone,
+        email: retEmail,
+        gstin: retGstin,
+        city: retCity,
+        zone: retZone,
+      });
+      await onRefresh();
+      setEditingRet(null);
+    } catch (err: any) {
+      setRetError(err.message || 'Failed to update retailer');
+    } finally {
+      setSavingRet(false);
+    }
+  };
+
+  const handleToggleRetSuspend = async (r: RetailerLeaderboardItem) => {
+    const nextSuspended = !r.isSuspended;
+    setActionError('');
+    try {
+      await adminApi.setRetailerStatus(token, r.id, nextSuspended);
+      await onRefresh();
+    } catch (err: any) {
+      setActionError(err.message || `Failed to update status for ${r.shopName}`);
+    }
+  };
+
+  const handleDeleteRet = async (r: RetailerLeaderboardItem) => {
+    if (!window.confirm(`Permanently delete retailer account "${r.shopName}"? This cannot be undone.`)) {
+      return;
+    }
+    setActionError('');
+    try {
+      await adminApi.deleteRetailer(token, r.id);
+      await onRefresh();
+    } catch (err: any) {
+      setActionError(err.message || `Failed to delete retailer ${r.shopName}`);
+    }
+  };
+
+  const handleConfirmDeleteDist = async () => {
+    if (!deleteDistTarget) return;
+    setDeletingDist(true);
+    setActionError('');
+    try {
+      await adminApi.deleteDistributor(token, deleteDistTarget.id);
+      setDeleteDistTarget(null);
+      await onRefresh();
+    } catch (err: any) {
+      setActionError(err.message || `Failed to delete distributor ${deleteDistTarget.shopName}`);
+      setDeleteDistTarget(null);
+    } finally {
+      setDeletingDist(false);
+    }
+  };
+
   return (
     <div className="fade-in">
+      {actionError && (
+        <div
+          className="card"
+          style={{
+            background: '#FCE8EA',
+            borderColor: '#B82835',
+            color: '#B82835',
+            fontWeight: 700,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <span>{actionError}</span>
+          <button className="btn btn-ghost" onClick={() => setActionError('')}>
+            <X size={15} />
+          </button>
+        </div>
+      )}
       {createdCreds && (
         <div
           className="card"
@@ -283,7 +403,23 @@ export const DistributorsRetailersPage: React.FC<{
                 </tr>
               </thead>
               <tbody>
-                {filteredDist.map((d) => (
+                {filteredDist.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '36px 20px', color: '#8E807B' }}>
+                      <div style={{ fontWeight: 700, color: '#231B19', marginBottom: 6 }}>
+                        No distributors found matching &ldquo;{search}&rdquo;
+                      </div>
+                      <button
+                        className="btn btn-ghost"
+                        style={{ marginTop: 4 }}
+                        onClick={() => setSearch('')}
+                      >
+                        Clear Search
+                      </button>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredDist.map((d) => (
                   <tr key={d.id}>
                     <td>
                       <span
@@ -348,13 +484,34 @@ export const DistributorsRetailersPage: React.FC<{
                         >
                           <KeyRound size={13} /> Password
                         </button>
+                        <button
+                          className="btn btn-danger"
+                          style={{ padding: '6px 9px' }}
+                          title="Delete Distributor"
+                          onClick={() => setDeleteDistTarget(d)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
                       </div>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>
+        </div>
+      ) : filteredRet.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: '42px 24px', color: '#8E807B' }}>
+          <div style={{ fontSize: 16, fontWeight: 800, color: '#231B19', marginBottom: 6 }}>
+            No retailers found matching &ldquo;{search}&rdquo;
+          </div>
+          <p style={{ fontSize: 13, margin: '0 0 14px' }}>
+            Try searching by a different shop name, city, or state.
+          </p>
+          <button className="btn btn-ghost" onClick={() => setSearch('')}>
+            Clear Search
+          </button>
         </div>
       ) : (
         <>
@@ -416,6 +573,7 @@ export const DistributorsRetailersPage: React.FC<{
                     <th>Packets</th>
                     <th>Avg Order</th>
                     <th>Total Revenue</th>
+                    <th>Account Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -429,7 +587,12 @@ export const DistributorsRetailersPage: React.FC<{
                         </span>
                       </td>
                       <td>
-                        <strong>{r.shopName}</strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <strong>{r.shopName}</strong>
+                          {r.isSuspended && (
+                            <span className="badge badge-rejected">SUSPENDED</span>
+                          )}
+                        </div>
                         <div style={{ fontSize: 11.5, color: '#8E807B' }}>
                           {r.ownerName} • {r.phone}
                         </div>
@@ -466,6 +629,32 @@ export const DistributorsRetailersPage: React.FC<{
                         <strong style={{ color: '#6B0F1A', fontSize: 14 }}>
                           {formatINR(r.totalRevenue)}
                         </strong>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            className="btn btn-gold"
+                            style={{ padding: '6px 10px', fontSize: 11.5 }}
+                            onClick={() => openEditRet(r)}
+                          >
+                            <Edit3 size={13} /> Edit
+                          </button>
+                          <button
+                            className="btn btn-ghost"
+                            style={{ padding: '6px 10px', fontSize: 11.5 }}
+                            onClick={() => handleToggleRetSuspend(r)}
+                          >
+                            <Ban size={13} /> {r.isSuspended ? 'Activate' : 'Suspend'}
+                          </button>
+                          <button
+                            className="btn btn-danger"
+                            style={{ padding: '6px 9px' }}
+                            onClick={() => handleDeleteRet(r)}
+                            title="Delete Retailer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -539,11 +728,19 @@ export const DistributorsRetailersPage: React.FC<{
                     {activeCities.length === 0 ? (
                       <option value="">Add a city first in Cities tab</option>
                     ) : (
-                      activeCities.map((c) => (
-                        <option key={c.id} value={c.name}>
-                          {c.name} ({c.state})
-                        </option>
-                      ))
+                      activeCities.map((c) => {
+                        const existingDist = distributors.find(
+                          (d) =>
+                            d.id !== editingDist?.id &&
+                            (d.assignedCity || '').toLowerCase() === c.name.toLowerCase()
+                        );
+                        return (
+                          <option key={c.id} value={c.name}>
+                            {c.name} ({c.state})
+                            {existingDist ? ` — Occupied: ${existingDist.shopName}` : ' — Available'}
+                          </option>
+                        );
+                      })
                     )}
                   </select>
                 </div>
@@ -708,6 +905,150 @@ export const DistributorsRetailersPage: React.FC<{
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Edit Retailer Account Modal */}
+      {editingRet && (
+        <div className="modal-backdrop">
+          <div className="modal-card" style={{ maxWidth: 540 }}>
+            <div className="card-header">
+              <div>
+                <h3 className="card-title">Edit Retailer: {editingRet.shopName}</h3>
+                <p className="card-sub">Changing city automatically links its city distributor</p>
+              </div>
+              <button className="btn btn-ghost" onClick={() => setEditingRet(null)}>
+                <X size={17} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveRet} style={{ display: 'grid', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label className="field-label">Shop / Business Name *</label>
+                  <input
+                    className="input"
+                    required
+                    value={retShopName}
+                    onChange={(e) => setRetShopName(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Owner Name *</label>
+                  <input
+                    className="input"
+                    required
+                    value={retOwnerName}
+                    onChange={(e) => setRetOwnerName(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label className="field-label">Phone (10 digits) *</label>
+                  <input
+                    className="input"
+                    required
+                    value={retPhone}
+                    onChange={(e) => setRetPhone(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Email *</label>
+                  <input
+                    type="email"
+                    className="input"
+                    required
+                    value={retEmail}
+                    onChange={(e) => setRetEmail(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+                <div>
+                  <label className="field-label">City *</label>
+                  <select
+                    className="select"
+                    value={retCity}
+                    onChange={(e) => setRetCity(e.target.value)}
+                  >
+                    {activeCities.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name} ({c.state})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="field-label">GSTIN</label>
+                  <input
+                    className="input"
+                    value={retGstin}
+                    onChange={(e) => setRetGstin(e.target.value.toUpperCase())}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Zone</label>
+                  <input
+                    className="input"
+                    value={retZone}
+                    onChange={(e) => setRetZone(e.target.value)}
+                  />
+                </div>
+              </div>
+              {retError && (
+                <div style={{ color: '#B82835', fontSize: 13, fontWeight: 700 }}>{retError}</div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setEditingRet(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingRet}>
+                  {savingRet ? 'Saving...' : 'Save Retailer Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Distributor Confirmation Modal */}
+      {deleteDistTarget && (
+        <div className="modal-backdrop">
+          <div className="modal-card" style={{ maxWidth: 440 }}>
+            <div className="card-header">
+              <h3 className="card-title" style={{ color: '#B82835' }}>
+                Delete Distributor Account?
+              </h3>
+              <button className="btn btn-ghost" onClick={() => setDeleteDistTarget(null)}>
+                <X size={17} />
+              </button>
+            </div>
+            <p style={{ fontSize: 13.5, color: '#5C4F4B', margin: '0 0 18px', lineHeight: 1.55 }}>
+              Are you sure you want to permanently delete distributor{' '}
+              <strong>{deleteDistTarget.shopName}</strong> (ID:{' '}
+              <strong>{deleteDistTarget.distributorCode || 'N/A'}</strong>)?
+              {deleteDistTarget.assignedRetailersCount > 0
+                ? ` This will unassign ${deleteDistTarget.assignedRetailersCount} retailer(s) in ${deleteDistTarget.assignedCity || deleteDistTarget.state}.`
+                : ' This action cannot be undone.'}
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={deletingDist}
+                onClick={() => setDeleteDistTarget(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={deletingDist}
+                onClick={handleConfirmDeleteDist}
+              >
+                {deletingDist ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
           </div>
         </div>
       )}

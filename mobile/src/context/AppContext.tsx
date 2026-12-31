@@ -1,15 +1,18 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { api } from '../services/api';
+import { api, setMobileUnauthorizedHandler } from '../services/api';
 import { AppNotification, CartItem, Order, Product, User } from '../types';
 
 const TOKEN_KEY = '@kbz_auth_token';
 const CART_KEY = '@kbz_cart_items';
+const CART_OWNER_KEY = '@kbz_cart_owner';
 
 interface AppContextValue {
   user: User | null;
   token: string | null;
   isInitializing: boolean;
+  sessionMessage: string | null;
+  clearSessionMessage: () => void;
   cart: CartItem[];
   notifications: AppNotification[];
   unreadCount: number;
@@ -23,9 +26,10 @@ interface AppContextValue {
     grandTotal: number;
     itemCount: number;
   };
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, expectedRole?: 'retailer' | 'distributor') => Promise<void>;
   register: (payload: any) => Promise<void>;
   logout: () => Promise<void>;
+  deleteMyAccount: () => Promise<void>;
   refreshUser: () => Promise<void>;
   setUserDirect: (user: User) => void;
   updateCartItem: (product: Product, qty: number) => void;
@@ -42,6 +46,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
+  const [sessionMessage, setSessionMessage] = useState<string | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -50,8 +55,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCart(nextCart);
     try {
       await AsyncStorage.setItem(CART_KEY, JSON.stringify(nextCart));
+      if (user?.id) {
+        await AsyncStorage.setItem(CART_OWNER_KEY, user.id);
+      }
     } catch {}
-  }, []);
+  }, [user?.id]);
 
   const refreshNotifications = useCallback(async () => {
     if (!token) return;
@@ -65,27 +73,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     (async () => {
       try {
-        const [savedToken, savedCart] = await Promise.all([
+        const [savedToken, savedCart, savedOwner] = await Promise.all([
           AsyncStorage.getItem(TOKEN_KEY),
           AsyncStorage.getItem(CART_KEY),
+          AsyncStorage.getItem(CART_OWNER_KEY),
         ]);
-        if (savedCart) {
-          const parsedCart = JSON.parse(savedCart);
-          if (Array.isArray(parsedCart)) {
-            setCart(
-              parsedCart
-                .map((c: any) => ({
-                  product: c.product,
-                  qty: Math.max(0, Math.floor(Number(c.qty ?? c.stripQty ?? 0))),
-                }))
-                .filter((c: CartItem) => c.product && c.qty > 0)
-            );
-          }
-        }
         if (savedToken) {
           const { user: fetchedUser } = await api.getMe(savedToken);
           setToken(savedToken);
           setUser(fetchedUser);
+          if (savedCart && savedOwner === fetchedUser.id) {
+            const parsedCart = JSON.parse(savedCart);
+            if (Array.isArray(parsedCart)) {
+              setCart(
+                parsedCart
+                  .map((c: any) => ({
+                    product: c.product,
+                    qty: Math.max(0, Math.floor(Number(c.qty ?? c.stripQty ?? 0))),
+                  }))
+                  .filter((c: CartItem) => c.product && c.qty > 0)
+              );
+            }
+          } else {
+            await AsyncStorage.removeItem(CART_KEY);
+            await AsyncStorage.setItem(CART_OWNER_KEY, fetchedUser.id);
+            setCart([]);
+          }
+        } else {
+          await AsyncStorage.removeItem(CART_KEY);
+          await AsyncStorage.removeItem(CART_OWNER_KEY);
         }
       } catch {
         await AsyncStorage.removeItem(TOKEN_KEY);
@@ -106,26 +122,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => clearInterval(timer);
   }, [token, refreshNotifications]);
 
-  const login = async (email: string, password: string) => {
-    const res = await api.login(email, password);
+  const logout = useCallback(async () => {
+    await AsyncStorage.multiRemove([TOKEN_KEY, CART_KEY, CART_OWNER_KEY]);
+    setCart([]);
+    setToken(null);
+    setUser(null);
+    setNotifications([]);
+    setUnreadCount(0);
+  }, []);
+
+  useEffect(() => {
+    setMobileUnauthorizedHandler((msg) => {
+      setSessionMessage(msg || 'Session expired. Please sign in again.');
+      logout();
+    });
+    return () => setMobileUnauthorizedHandler(null);
+  }, [logout]);
+
+  const login = async (
+    email: string,
+    password: string,
+    expectedRole?: 'retailer' | 'distributor'
+  ) => {
+    setSessionMessage(null);
+    const res = await api.login(email, password, expectedRole);
+    const savedOwner = await AsyncStorage.getItem(CART_OWNER_KEY);
+    if (savedOwner !== res.user.id) {
+      await AsyncStorage.removeItem(CART_KEY);
+      setCart([]);
+    }
+    await AsyncStorage.setItem(CART_OWNER_KEY, res.user.id);
     await AsyncStorage.setItem(TOKEN_KEY, res.token);
     setToken(res.token);
     setUser(res.user);
   };
 
   const register = async (payload: any) => {
+    setSessionMessage(null);
     const res = await api.register(payload);
+    await AsyncStorage.removeItem(CART_KEY);
+    await AsyncStorage.setItem(CART_OWNER_KEY, res.user.id);
+    setCart([]);
     await AsyncStorage.setItem(TOKEN_KEY, res.token);
     setToken(res.token);
     setUser(res.user);
   };
 
-  const logout = async () => {
-    await AsyncStorage.removeItem(TOKEN_KEY);
-    setToken(null);
-    setUser(null);
-    setNotifications([]);
-    setUnreadCount(0);
+  const deleteMyAccount = async () => {
+    if (!token) return;
+    await api.deleteAccount(token);
+    await logout();
   };
 
   const refreshUser = async () => {
@@ -226,6 +272,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         user,
         token,
         isInitializing,
+        sessionMessage,
+        clearSessionMessage: () => setSessionMessage(null),
         cart,
         notifications,
         unreadCount,
@@ -233,6 +281,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         login,
         register,
         logout,
+        deleteMyAccount,
         refreshUser,
         setUserDirect: setUser,
         updateCartItem,

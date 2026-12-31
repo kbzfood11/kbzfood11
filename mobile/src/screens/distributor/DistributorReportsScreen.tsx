@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,7 +13,7 @@ import { COLORS, RADIUS, SHADOWS } from '../../theme/tokens';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
 import { DistributorAnalytics } from '../../types';
-import { FadeInView, formatINR, ScaleButton } from '../../components/LuxuryUI';
+import { EmptyState, FadeInView, formatINR, ScaleButton } from '../../components/LuxuryUI';
 import {
   DateFilterValue,
   DateRangeFilterBar,
@@ -35,7 +36,10 @@ const EXPORT_STATUSES = [
 ];
 
 export const DistributorReportsScreen: React.FC = () => {
-  const { token, user, logout } = useApp();
+  const { token, user, logout, deleteMyAccount } = useApp();
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deletingAcc, setDeletingAcc] = useState(false);
+  const [deleteErr, setDeleteErr] = useState('');
   const [range, setRange] = useState('30d');
   const [customDate, setCustomDate] = useState<DateFilterValue>({
     mode: 'specific',
@@ -46,6 +50,7 @@ export const DistributorReportsScreen: React.FC = () => {
   const [exportStatus, setExportStatus] = useState('all');
   const [analytics, setAnalytics] = useState<DistributorAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [downloading, setDownloading] = useState<'csv' | 'xlsx' | null>(null);
   const [downloadMsg, setDownloadMsg] = useState('');
 
@@ -61,14 +66,15 @@ export const DistributorReportsScreen: React.FC = () => {
   const loadAnalytics = useCallback(async () => {
     if (!token) return;
     setLoading(true);
+    setLoadError('');
     try {
       const data = await api.getDistributorAnalytics(token, {
         range,
         ...activeDateParams,
       });
       setAnalytics(data);
-    } catch (e) {
-      console.warn(e);
+    } catch (e: any) {
+      setLoadError(e.message || 'Unable to load reports & analytics.');
     } finally {
       setLoading(false);
     }
@@ -135,10 +141,18 @@ export const DistributorReportsScreen: React.FC = () => {
           />
         )}
 
-        {loading || !analytics ? (
+        {loading ? (
           <View style={styles.loaderBox}>
             <ActivityIndicator size="large" color={COLORS.maroon} />
           </View>
+        ) : loadError || !analytics ? (
+          <EmptyState
+            icon="cloud-offline-outline"
+            title="Unable to Load Analytics"
+            message={loadError || 'No analytics returned from server.'}
+            actionLabel="Retry"
+            onAction={loadAnalytics}
+          />
         ) : (
           <>
             {/* KPI Grid */}
@@ -296,10 +310,66 @@ export const DistributorReportsScreen: React.FC = () => {
                 <Ionicons name="log-out-outline" size={18} color={COLORS.crimson} />
                 <Text style={styles.logoutText}>Sign Out of Distributor Panel</Text>
               </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.deleteLinkWrap}
+                onPress={() => {
+                  setDeleteErr('');
+                  setDeleteConfirmOpen(true);
+                }}
+              >
+                <Text style={styles.deleteLinkText}>Delete my Account</Text>
+              </TouchableOpacity>
             </View>
           </>
         )}
       </ScrollView>
+
+      <Modal
+        visible={deleteConfirmOpen}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setDeleteConfirmOpen(false)}
+      >
+        <View style={styles.confirmBackdrop}>
+          <View style={styles.confirmBox}>
+            <Text style={styles.confirmTitle}>Delete Distributor Account?</Text>
+            <Text style={styles.confirmMsg}>
+              Warning: Deleting your distributor account will remove your profile, login
+              credentials, and distributor data entirely. This action cannot be undone.
+            </Text>
+            {deleteErr ? <Text style={styles.deleteErrText}>{deleteErr}</Text> : null}
+            <View style={styles.confirmActions}>
+              <TouchableOpacity
+                style={styles.confirmCancelBtn}
+                disabled={deletingAcc}
+                onPress={() => setDeleteConfirmOpen(false)}
+              >
+                <Text style={styles.confirmCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.confirmDeleteBtn}
+                disabled={deletingAcc}
+                onPress={async () => {
+                  setDeletingAcc(true);
+                  setDeleteErr('');
+                  try {
+                    await deleteMyAccount();
+                    setDeleteConfirmOpen(false);
+                  } catch (e: any) {
+                    setDeleteErr(e.message || 'Could not delete account');
+                  } finally {
+                    setDeletingAcc(false);
+                  }
+                }}
+              >
+                <Text style={styles.confirmDeleteText}>
+                  {deletingAcc ? 'Deleting...' : 'Delete Entirely'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -428,4 +498,46 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
   },
   logoutText: { fontSize: 13.5, fontWeight: '800', color: COLORS.crimson },
+  deleteLinkWrap: { alignSelf: 'center', marginTop: 12, paddingVertical: 6, paddingHorizontal: 12 },
+  deleteLinkText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.inkMuted,
+    textDecorationLine: 'underline',
+  },
+  confirmBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(20,10,12,0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  confirmBox: {
+    width: '100%',
+    maxWidth: 400,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  confirmTitle: { fontSize: 16.5, fontWeight: '800', color: COLORS.crimson, marginBottom: 8 },
+  confirmMsg: { fontSize: 13, color: COLORS.inkSecondary, lineHeight: 19, marginBottom: 14 },
+  deleteErrText: { fontSize: 12, fontWeight: '700', color: COLORS.crimson, marginBottom: 10 },
+  confirmActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  confirmCancelBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  confirmCancelText: { fontSize: 13, fontWeight: '700', color: COLORS.inkSecondary },
+  confirmDeleteBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.crimson,
+  },
+  confirmDeleteText: { fontSize: 13, fontWeight: '800', color: COLORS.white },
 });

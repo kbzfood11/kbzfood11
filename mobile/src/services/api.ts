@@ -24,6 +24,12 @@ function resolveBaseUrl() {
 
 export const API_BASE_URL = resolveBaseUrl();
 
+let onUnauthorizedCallback: ((msg: string) => void) | null = null;
+
+export function setMobileUnauthorizedHandler(fn: ((msg: string) => void) | null) {
+  onUnauthorizedCallback = fn;
+}
+
 async function request<T>(
   path: string,
   options: {
@@ -48,6 +54,9 @@ async function request<T>(
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && token && !path.startsWith('/auth/login') && onUnauthorizedCallback) {
+      onUnauthorizedCallback('Session expired. Please sign in again.');
+    }
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data as T;
@@ -57,10 +66,10 @@ export const api = {
   getCities: () =>
     request<{ cities: Array<{ id: string; name: string; state: string }> }>('/cities'),
 
-  login: (email: string, password: string) =>
+  login: (email: string, password: string, expectedRole?: 'retailer' | 'distributor') =>
     request<{ token: string; user: any }>('/auth/login', {
       method: 'POST',
-      body: { email, password },
+      body: { email, password, ...(expectedRole ? { expectedRole } : {}) },
     }),
 
   register: (payload: any) =>
@@ -73,6 +82,9 @@ export const api = {
 
   updateProfile: (token: string, payload: any) =>
     request<{ user: any }>('/auth/profile', { method: 'PUT', token, body: payload }),
+
+  deleteAccount: (token: string) =>
+    request<{ deleted: boolean }>('/auth/account', { method: 'DELETE', token }),
 
   addAddress: (token: string, payload: any) =>
     request<{ address: any; user: any }>('/auth/addresses', { method: 'POST', token, body: payload }),

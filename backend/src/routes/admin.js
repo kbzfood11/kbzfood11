@@ -183,6 +183,8 @@ function buildPanIndiaAnalytics({ users, products, categories, cities = [], orde
           uom,
           mrpPerPacket: item.mrpPerPacket,
           units: 0,
+          strips: 0,
+          pieces: 0,
           packets: 0,
           revenue: 0,
           mrpValue: 0,
@@ -190,6 +192,11 @@ function buildPanIndiaAnalytics({ users, products, categories, cities = [], orde
         };
       }
       skuMap[item.productId].units += itemQty;
+      if (uom === 'pieces') {
+        skuMap[item.productId].pieces += itemQty;
+      } else {
+        skuMap[item.productId].strips += itemQty;
+      }
       skuMap[item.productId].packets += item.totalPackets || 0;
       skuMap[item.productId].revenue += item.lineSubtotal || 0;
       skuMap[item.productId].mrpValue += item.mrpValue || 0;
@@ -311,9 +318,7 @@ function buildPanIndiaAnalytics({ users, products, categories, cities = [], orde
     } else {
       for (const dist of cityDistributors) {
         const cityDistOrders = scopedOrders.filter(
-          (o) =>
-            o.distributorId === dist.id &&
-            resolveOrderCity(o, retailerMap, distributorMap).toLowerCase() === cityKey
+          (o) => resolveOrderCity(o, retailerMap, distributorMap).toLowerCase() === cityKey
         );
         const validCityDist = cityDistOrders.filter(
           (o) => !['rejected', 'cancelled'].includes(o.status)
@@ -333,7 +338,7 @@ function buildPanIndiaAnalytics({ users, products, categories, cities = [], orde
           distributorName: dist.shopName,
           ownerName: dist.ownerName,
           phone: dist.phone,
-          ordersCount: cityDistOrders.length,
+          ordersCount: validCityDist.length,
           deliveredCount: deliveredCityDist.length,
           acceptanceRate: decided > 0 ? Math.round((acceptedCityDist / decided) * 100) : 100,
           fulfillmentRate:
@@ -385,11 +390,11 @@ function buildPanIndiaAnalytics({ users, products, categories, cities = [], orde
         gstin: r.gstin,
         zone: r.zone,
         state: r.state || r.addresses?.[0]?.state || 'Maharashtra',
-        city: r.addresses?.[0]?.city || '',
-        creditLimit: r.creditLimit || 50000,
+        city: r.addresses?.[0]?.city || r.city || '',
+        isSuspended: Boolean(r.isSuspended),
         assignedDistributorId: r.assignedDistributorId || '',
         assignedDistributorName: dist?.shopName || 'Unassigned',
-        totalOrders: retOrders.length,
+        totalOrders: retValid.length,
         deliveredOrders: retDelivered.length,
         activeOrders: retActive.length,
         totalRevenue: retRevenue,
@@ -439,7 +444,14 @@ function buildPanIndiaAnalytics({ users, products, categories, cities = [], orde
 // GET /api/admin/overview
 router.get('/overview', authenticate, requireRole('super_admin'), async (req, res) => {
   try {
-    const { range = 'all', date = '', startDate = '', endDate = '' } = req.query;
+    const {
+      range = 'all',
+      date = '',
+      startDate = '',
+      endDate = '',
+      state = 'All',
+      status = 'all',
+    } = req.query;
     const [users, products, categories, cities, allOrders] = await Promise.all([
       store.getAll('users'),
       store.getAll('products'),
@@ -448,9 +460,42 @@ router.get('/overview', authenticate, requireRole('super_admin'), async (req, re
       store.getAll('orders'),
     ]);
 
-    const filteredOrders = allOrders.filter((o) =>
+    const distributorMap = Object.fromEntries(
+      users.filter((u) => u.role === 'distributor').map((d) => [d.id, d])
+    );
+    const retailerMap = Object.fromEntries(
+      users.filter((u) => u.role === 'retailer').map((r) => [r.id, r])
+    );
+    const activeCities = cities.filter((c) => c.isActive !== false);
+    const addedCityMap = Object.fromEntries(
+      activeCities.map((c) => [c.name.trim().toLowerCase(), c])
+    );
+
+    const availableStates = Array.from(
+      new Set(allOrders.map((o) => resolveOrderState(o, retailerMap, distributorMap, addedCityMap)))
+    ).sort();
+
+    let filteredOrders = allOrders.filter((o) =>
       matchesDateFilter(o.createdAt, { range, date, startDate, endDate })
     );
+
+    if (state && state !== 'All') {
+      filteredOrders = filteredOrders.filter(
+        (o) =>
+          resolveOrderState(o, retailerMap, distributorMap, addedCityMap).toLowerCase() ===
+          String(state).toLowerCase()
+      );
+    }
+
+    if (status && status !== 'all') {
+      if (status === 'active') {
+        filteredOrders = filteredOrders.filter((o) =>
+          ['pending', 'accepted', 'packed', 'out_for_delivery'].includes(o.status)
+        );
+      } else {
+        filteredOrders = filteredOrders.filter((o) => o.status === status);
+      }
+    }
 
     const analytics = buildPanIndiaAnalytics({
       users,
@@ -460,7 +505,7 @@ router.get('/overview', authenticate, requireRole('super_admin'), async (req, re
       orders: filteredOrders,
     });
 
-    return res.json({ range, ...analytics });
+    return res.json({ range, availableStates, ...analytics });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load admin overview', details: err.message });
   }
@@ -475,6 +520,7 @@ router.get('/orders', authenticate, requireRole('super_admin'), async (req, res)
       distributorId = '',
       retailerId = '',
       search = '',
+      range = 'all',
       date = '',
       startDate = '',
       endDate = '',
@@ -519,9 +565,9 @@ router.get('/orders', authenticate, requireRole('super_admin'), async (req, res)
       orders = orders.filter((o) => o.retailerId === retailerId);
     }
 
-    if (date || startDate || endDate) {
+    if ((range && range !== 'all') || date || startDate || endDate) {
       orders = orders.filter((o) =>
-        matchesDateFilter(o.createdAt, { range: 'all', date, startDate, endDate })
+        matchesDateFilter(o.createdAt, { range, date, startDate, endDate })
       );
     }
 
@@ -588,6 +634,18 @@ router.post('/distributors', authenticate, requireRole('super_admin'), async (re
       return res.status(400).json({ error: 'Selected city must be one of the added active cities.' });
     }
 
+    const existingCityDist = users.find(
+      (u) =>
+        u.role === 'distributor' &&
+        !u.isSuspended &&
+        getDistributorCity(u).toLowerCase() === matchedCity.name.toLowerCase()
+    );
+    if (existingCityDist) {
+      return res.status(409).json({
+        error: `${matchedCity.name} already has distributor "${existingCityDist.shopName}". Only 1 distributor is allowed per city.`,
+      });
+    }
+
     const code = distributorCode ? String(distributorCode).trim() : generate8DigitCode(users);
     if (!/^\d{8}$/.test(code)) {
       return res.status(400).json({ error: 'Distributor ID must be exactly 8 numeric digits.' });
@@ -649,12 +707,11 @@ router.post('/distributors', authenticate, requireRole('super_admin'), async (re
 
     await store.insert('users', newDist);
 
-    // Auto-link any unassigned retailers in this city to the new distributor
+    // Auto-link retailers in this city to the new distributor (1 distributor per city)
     let linkedRetailersCount = 0;
     for (const u of users) {
       if (
         u.role === 'retailer' &&
-        !u.assignedDistributorId &&
         getRetailerCity(u).toLowerCase() === matchedCity.name.toLowerCase()
       ) {
         await store.update('users', u.id, { assignedDistributorId: id });
@@ -693,12 +750,27 @@ router.put('/distributors/:id', authenticate, requireRole('super_admin'), async 
     };
 
     if (city !== undefined && String(city).trim()) {
-      const cities = await store.getAll('cities');
+      const [cities, allUsers] = await Promise.all([
+        store.getAll('cities'),
+        store.getAll('users'),
+      ]);
       const matchedCity = cities.find(
         (c) => c.isActive !== false && c.name.toLowerCase() === String(city).trim().toLowerCase()
       );
       if (!matchedCity) {
         return res.status(400).json({ error: 'Selected city must be one of the added active cities.' });
+      }
+      const existingOther = allUsers.find(
+        (u) =>
+          u.role === 'distributor' &&
+          u.id !== existing.id &&
+          !u.isSuspended &&
+          getDistributorCity(u).toLowerCase() === matchedCity.name.toLowerCase()
+      );
+      if (existingOther) {
+        return res.status(409).json({
+          error: `${matchedCity.name} already has distributor "${existingOther.shopName}". Only 1 distributor is allowed per city.`,
+        });
       }
       patch.assignedCity = matchedCity.name;
       patch.state = matchedCity.state;
@@ -706,13 +778,12 @@ router.put('/distributors/:id', authenticate, requireRole('super_admin'), async 
 
     const updated = await store.update('users', existing.id, patch);
 
-    // Auto-link unassigned retailers in updated city
+    // Link retailers in updated city to this distributor (1 distributor per city)
     if (patch.assignedCity) {
       const allUsers = await store.getAll('users');
       for (const u of allUsers) {
         if (
           u.role === 'retailer' &&
-          !u.assignedDistributorId &&
           getRetailerCity(u).toLowerCase() === patch.assignedCity.toLowerCase()
         ) {
           await store.update('users', u.id, { assignedDistributorId: existing.id });
@@ -754,6 +825,112 @@ router.patch(
   }
 );
 
+// DELETE /api/admin/distributors/:id (Permanently delete distributor & unassign retailers)
+router.delete('/distributors/:id', authenticate, requireRole('super_admin'), async (req, res) => {
+  try {
+    const existing = await store.getById('users', req.params.id);
+    if (!existing || existing.role !== 'distributor') {
+      return res.status(404).json({ error: 'Distributor not found' });
+    }
+
+    const [notifs, allUsers] = await Promise.all([
+      store.query('notifications', (n) => n.recipientId === existing.id),
+      store.getAll('users'),
+    ]);
+
+    for (const n of notifs) {
+      await store.remove('notifications', n.id);
+    }
+
+    for (const u of allUsers) {
+      if (u.role === 'retailer' && u.assignedDistributorId === existing.id) {
+        await store.update('users', u.id, { assignedDistributorId: null });
+      }
+    }
+
+    await store.remove('users', existing.id);
+    return res.json({ deleted: true });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete distributor', details: err.message });
+  }
+});
+
+// GET /api/admin/admins (List Super Admin users)
+router.get('/admins', authenticate, requireRole('super_admin'), async (_req, res) => {
+  try {
+    const admins = await store.query('users', (u) => u.role === 'super_admin');
+    const safeAdmins = admins
+      .map(({ passwordHash, ...safe }) => safe)
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    return res.json({ admins: safeAdmins });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to load super admins', details: err.message });
+  }
+});
+
+// POST /api/admin/admins (Create another Super Admin user)
+router.post('/admins', authenticate, requireRole('super_admin'), async (req, res) => {
+  try {
+    const { name, ownerName, email, password } = req.body;
+    const cleanName = String(name || ownerName || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const rawPassword = String(password || '').trim();
+
+    if (cleanName.length < 2) {
+      return res.status(400).json({ error: 'Admin name must be at least 2 characters.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid corporate email address.' });
+    }
+    if (rawPassword.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    }
+
+    const existing = await store.findOne(
+      'users',
+      (u) => (u.email || '').trim().toLowerCase() === cleanEmail
+    );
+    if (existing) {
+      return res.status(409).json({ error: `Email "${cleanEmail}" is already registered.` });
+    }
+
+    const passwordHash = await bcrypt.hash(rawPassword, 10);
+    const newAdmin = {
+      id: `admin-${uuidv4().slice(0, 8)}`,
+      email: cleanEmail,
+      passwordHash,
+      role: 'super_admin',
+      ownerName: cleanName,
+      shopName: 'KBZ Foods India Pvt. Ltd.',
+      createdBy: req.user.id,
+      createdAt: new Date().toISOString(),
+    };
+
+    await store.insert('users', newAdmin);
+    const { passwordHash: _ph, ...safe } = newAdmin;
+    return res.status(201).json({ admin: safe });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to create super admin user', details: err.message });
+  }
+});
+
+// DELETE /api/admin/admins/:id (Remove another Super Admin user)
+router.delete('/admins/:id', authenticate, requireRole('super_admin'), async (req, res) => {
+  try {
+    if (req.params.id === req.user.id) {
+      return res.status(400).json({ error: 'You cannot delete your own active Super Admin account.' });
+    }
+    const existing = await store.getById('users', req.params.id);
+    if (!existing || existing.role !== 'super_admin') {
+      return res.status(404).json({ error: 'Super Admin user not found' });
+    }
+    await store.remove('users', existing.id);
+    return res.json({ deleted: true });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete super admin user', details: err.message });
+  }
+});
+
 // PATCH /api/admin/retailers/:id/assign-distributor
 router.patch(
   '/retailers/:id/assign-distributor',
@@ -780,6 +957,105 @@ router.patch(
     }
   }
 );
+
+// PUT /api/admin/retailers/:id (Edit retailer details & auto-assign city distributor)
+router.put('/retailers/:id', authenticate, requireRole('super_admin'), async (req, res) => {
+  try {
+    const existing = await store.getById('users', req.params.id);
+    if (!existing || existing.role !== 'retailer') {
+      return res.status(404).json({ error: 'Retailer not found' });
+    }
+
+    const { shopName, ownerName, phone, email, gstin, city, zone } = req.body;
+    const patch = { updatedAt: new Date().toISOString() };
+
+    if (shopName !== undefined) patch.shopName = String(shopName).trim();
+    if (ownerName !== undefined) patch.ownerName = String(ownerName).trim();
+    if (phone !== undefined) {
+      const digits = String(phone).trim().replace(/[\s\-()+]/g, '');
+      if (!/^\d{10}$/.test(digits.startsWith('91') && digits.length === 12 ? digits.slice(2) : digits)) {
+        return res.status(400).json({ error: 'Phone number must be exactly 10 numeric digits.' });
+      }
+      patch.phone = digits.startsWith('91') && digits.length === 12 ? digits.slice(2) : digits;
+    }
+    if (email !== undefined) {
+      const cleanEmail = String(email).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+      const allUsers = await store.getAll('users');
+      if (allUsers.some((u) => u.id !== existing.id && (u.email || '').toLowerCase() === cleanEmail)) {
+        return res.status(409).json({ error: 'Another account already uses this email.' });
+      }
+      patch.email = cleanEmail;
+    }
+    if (gstin !== undefined) patch.gstin = String(gstin).trim().toUpperCase();
+    if (zone !== undefined) patch.zone = String(zone).trim();
+
+    if (city !== undefined && String(city).trim()) {
+      const [cities, allUsers] = await Promise.all([
+        store.getAll('cities'),
+        store.getAll('users'),
+      ]);
+      const matchedCity = cities.find(
+        (c) => c.isActive !== false && c.name.toLowerCase() === String(city).trim().toLowerCase()
+      );
+      if (!matchedCity) {
+        return res.status(400).json({ error: 'Selected city must be one of the added active cities.' });
+      }
+      patch.city = matchedCity.name;
+      patch.state = matchedCity.state;
+      const dist = findDistributorForCity(matchedCity.name, allUsers);
+      if (dist) {
+        patch.assignedDistributorId = dist.id;
+      }
+    }
+
+    const updated = await store.update('users', existing.id, patch);
+    const { passwordHash, ...safe } = updated;
+    return res.json({ retailer: safe });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to update retailer', details: err.message });
+  }
+});
+
+// PATCH /api/admin/retailers/:id/status (Suspend or Reactivate retailer account)
+router.patch('/retailers/:id/status', authenticate, requireRole('super_admin'), async (req, res) => {
+  try {
+    const existing = await store.getById('users', req.params.id);
+    if (!existing || existing.role !== 'retailer') {
+      return res.status(404).json({ error: 'Retailer not found' });
+    }
+    const isSuspended = Boolean(req.body.suspended);
+    const updated = await store.update('users', existing.id, {
+      isSuspended,
+      suspendedAt: isSuspended ? new Date().toISOString() : null,
+      updatedAt: new Date().toISOString(),
+    });
+    const { passwordHash, ...safe } = updated;
+    return res.json({ retailer: safe });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to update retailer status', details: err.message });
+  }
+});
+
+// DELETE /api/admin/retailers/:id (Permanently delete retailer account)
+router.delete('/retailers/:id', authenticate, requireRole('super_admin'), async (req, res) => {
+  try {
+    const existing = await store.getById('users', req.params.id);
+    if (!existing || existing.role !== 'retailer') {
+      return res.status(404).json({ error: 'Retailer not found' });
+    }
+    const notifs = await store.query('notifications', (n) => n.recipientId === existing.id);
+    for (const n of notifs) {
+      await store.remove('notifications', n.id);
+    }
+    await store.remove('users', existing.id);
+    return res.json({ deleted: true });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete retailer', details: err.message });
+  }
+});
 
 // POST /api/admin/upload-image (Base64 data URL upload for product photos)
 router.post('/upload-image', authenticate, requireRole('super_admin'), async (req, res) => {
@@ -899,22 +1175,67 @@ router.get('/reports/export', authenticate, requireRole('super_admin'), async (r
     }));
 
     const stamp = new Date().toISOString().slice(0, 10);
+    const analytics = buildPanIndiaAnalytics({ users, products, categories, cities, orders });
+    const retailerMarginCreated = Math.max(
+      0,
+      (analytics.kpis.totalMrpValue || 0) - (analytics.kpis.totalRevenue || 0)
+    );
+
+    const kpiSummaryRows = [
+      { Metric: 'Report Scope (Range / State / Status)', Value: `${range} | ${state} | ${status}` },
+      { Metric: 'Gross Revenue (Incl. GST) (INR)', Value: analytics.kpis.totalRevenue },
+      { Metric: 'Delivered Revenue (Incl. GST) (INR)', Value: analytics.kpis.deliveredRevenue },
+      { Metric: 'Average Order Value (INR)', Value: analytics.kpis.avgOrderValue },
+      { Metric: 'MRP Consumer Value (INR)', Value: analytics.kpis.totalMrpValue },
+      { Metric: 'Retailer Margin Created (INR)', Value: retailerMarginCreated },
+      { Metric: 'Total Orders', Value: analytics.kpis.totalOrders },
+      { Metric: 'Delivered Orders', Value: analytics.kpis.deliveredOrders },
+      { Metric: 'Pending Orders', Value: analytics.kpis.pendingOrders },
+      { Metric: 'In-Transit / Active Orders', Value: analytics.kpis.inTransitOrders },
+      { Metric: 'Rejected Orders', Value: analytics.kpis.rejectedOrders },
+      { Metric: 'Cancelled Orders', Value: analytics.kpis.cancelledOrders },
+      { Metric: 'Total Strips Sold', Value: analytics.kpis.totalStrips },
+      { Metric: 'Total Pieces Sold', Value: analytics.kpis.totalPieces },
+      { Metric: 'Total Packets Sold', Value: analytics.kpis.totalPackets },
+      { Metric: 'Distributor Acceptance SLA %', Value: `${analytics.kpis.overallAcceptanceRate}%` },
+    ];
 
     if (format === 'csv') {
-      const headers = summaryRows.length
-        ? Object.keys(summaryRows[0])
-        : ['Order Number', 'State', 'Retailer', 'Grand Total (INR)', 'Status'];
       const esc = (v) => {
         const s = String(v ?? '');
         return s.includes(',') || s.includes('"') || s.includes('\n')
           ? `"${s.replace(/"/g, '""')}"`
           : s;
       };
-      const csv =
-        '\uFEFF' +
-        [headers.map(esc).join(','), ...summaryRows.map((r) => headers.map((h) => esc(r[h])).join(','))].join(
-          '\r\n'
-        );
+      const lines = [
+        'KBZ FOODS — SALES ANALYTICS & PAN-INDIA REPORT SUMMARY',
+        'Metric,Value',
+        ...kpiSummaryRows.map((r) => `${esc(r.Metric)},${esc(r.Value)}`),
+        '',
+        'PACK REVENUE SPLIT',
+        'Pack Tier,Packets Sold,Units (Strips/Pieces),Revenue (Incl. GST) (INR)',
+        ...analytics.mrpBreakdown.map(
+          (m) => `${esc(m.label)},${m.packets},${m.units || 0},${m.revenue}`
+        ),
+        '',
+        'STATE WISE REVENUE',
+        'State,Valid Orders,Retailers,Strips,Pieces,Packets,Revenue (Incl. GST) (INR)',
+        ...(analytics.stateBreakdown.length
+          ? analytics.stateBreakdown.map(
+              (s) =>
+                `${esc(s.state)},${s.ordersCount},${s.retailersCount},${s.strips},${s.pieces},${s.packets},${s.revenue}`
+            )
+          : ['No state data']),
+        '',
+        'ALL INDIA ORDERS DETAIL',
+      ];
+      const headers = summaryRows.length
+        ? Object.keys(summaryRows[0])
+        : ['Order Number', 'State', 'Retailer', 'Grand Total (Incl. GST) (INR)', 'Status'];
+      lines.push(headers.map(esc).join(','));
+      summaryRows.forEach((r) => lines.push(headers.map((h) => esc(r[h])).join(',')));
+
+      const csv = '\uFEFF' + lines.join('\r\n');
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader(
         'Content-Disposition',
@@ -923,8 +1244,24 @@ router.get('/reports/export', authenticate, requireRole('super_admin'), async (r
       return res.send(csv);
     }
 
-    const analytics = buildPanIndiaAnalytics({ users, products, categories, cities, orders });
     const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(kpiSummaryRows),
+      'Executive Summary'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        analytics.mrpBreakdown.map((m) => ({
+          'Pack Tier': m.label,
+          'Packets Sold': m.packets,
+          'Units (Strips / Pieces)': m.units || 0,
+          'Revenue (Incl. GST) (INR)': m.revenue,
+        }))
+      ),
+      'Pack Revenue Split'
+    );
     XLSX.utils.book_append_sheet(
       wb,
       XLSX.utils.json_to_sheet(summaryRows.length ? summaryRows : [{ Message: 'No orders matched' }]),
@@ -940,12 +1277,12 @@ router.get('/reports/export', authenticate, requireRole('super_admin'), async (r
               'Distributor ID': dc.distributorCode || 'N/A',
               Distributor: dc.distributorName,
               Phone: dc.phone,
-              Orders: dc.ordersCount,
+              'Valid Orders': dc.ordersCount,
               Delivered: dc.deliveredCount,
               'Acceptance Rate %': dc.acceptanceRate,
               'Fulfillment Rate %': dc.fulfillmentRate,
               Retailers: dc.retailersCount,
-              'Revenue (INR)': dc.revenue,
+              'Revenue (Incl. GST) (INR)': dc.revenue,
             }))
           : [{ Message: 'No added city data' }]
       ),
@@ -955,7 +1292,15 @@ router.get('/reports/export', authenticate, requireRole('super_admin'), async (r
       wb,
       XLSX.utils.json_to_sheet(
         analytics.stateBreakdown.length
-          ? analytics.stateBreakdown
+          ? analytics.stateBreakdown.map((s) => ({
+              State: s.state,
+              'Valid Orders': s.ordersCount,
+              Retailers: s.retailersCount,
+              Strips: s.strips,
+              Pieces: s.pieces,
+              Packets: s.packets,
+              'Revenue (Incl. GST) (INR)': s.revenue,
+            }))
           : [{ Message: 'No state data' }]
       ),
       'State Wise Revenue'
@@ -964,7 +1309,17 @@ router.get('/reports/export', authenticate, requireRole('super_admin'), async (r
       wb,
       XLSX.utils.json_to_sheet(
         analytics.bestSellingSkus.length
-          ? analytics.bestSellingSkus
+          ? analytics.bestSellingSkus.map((sku) => ({
+              'SKU Code': sku.skuCode,
+              Product: sku.name,
+              Pack: sku.packTier,
+              UOM: sku.uom,
+              Strips: sku.strips,
+              Pieces: sku.pieces,
+              Packets: sku.packets,
+              'MRP Consumer Value (INR)': sku.mrpValue,
+              'Revenue (Incl. GST) (INR)': sku.revenue,
+            }))
           : [{ Message: 'No SKU data' }]
       ),
       'Best Selling SKUs'
@@ -974,15 +1329,38 @@ router.get('/reports/export', authenticate, requireRole('super_admin'), async (r
       XLSX.utils.json_to_sheet(
         analytics.distributorMetrics.map((d) => ({
           Distributor: d.shopName,
+          '8-Digit ID': d.distributorCode || 'N/A',
+          City: d.assignedCity,
           State: d.state,
-          Zone: d.zone,
-          Orders: d.totalOrders,
+          'Total Orders': d.totalOrders,
+          Delivered: d.deliveredCount,
+          Pending: d.pendingCount,
+          Rejected: d.rejectedCount,
           'Acceptance Rate %': d.acceptanceRate,
           'Fulfillment Rate %': d.fulfillmentRate,
-          'Revenue (INR)': d.totalRevenue,
+          'Delivered Revenue (INR)': d.deliveredRevenue,
+          'Gross Revenue (Incl. GST) (INR)': d.totalRevenue,
         }))
       ),
       'Distributor Performance'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        analytics.retailerLeaderboard.map((r) => ({
+          Rank: r.rank,
+          Retailer: r.shopName,
+          City: r.city,
+          State: r.state,
+          'Assigned Distributor': r.assignedDistributorName,
+          'Valid Orders': r.totalOrders,
+          'Delivered Orders': r.deliveredOrders,
+          Packets: r.totalPackets,
+          'Avg Order Value (INR)': r.avgOrderValue,
+          'Valid Revenue (Incl. GST) (INR)': r.totalRevenue,
+        }))
+      ),
+      'Retailer Revenue Scorecard'
     );
 
     const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });

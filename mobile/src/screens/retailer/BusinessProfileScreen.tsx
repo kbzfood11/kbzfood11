@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,8 +18,28 @@ import { api } from '../../services/api';
 import { FadeInView, ScaleButton } from '../../components/LuxuryUI';
 import { SavedAddress } from '../../types';
 
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+
+function validatePhone10(raw: string): { value?: string; error?: string } {
+  const str = String(raw || '').trim();
+  if (!str || /[a-zA-Z]/.test(str)) {
+    return { error: 'Please enter a valid 10-digit numeric phone number (no letters).' };
+  }
+  let digits = str.replace(/[\s\-()+]/g, '');
+  if (!/^\d+$/.test(digits)) {
+    return { error: 'Please enter a valid 10-digit numeric phone number.' };
+  }
+  if (digits.startsWith('91') && digits.length === 12) digits = digits.slice(2);
+  if (digits.length > 10) return { error: 'Phone number cannot be more than 10 digits.' };
+  if (digits.length !== 10) return { error: 'Phone number must be exactly 10 digits.' };
+  return { value: digits };
+}
+
 export const BusinessProfileScreen: React.FC = () => {
-  const { user, token, setUserDirect, logout } = useApp();
+  const { user, token, setUserDirect, logout, deleteMyAccount } = useApp();
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deletingAcc, setDeletingAcc] = useState(false);
+  const [deleteErr, setDeleteErr] = useState('');
   const [shopName, setShopName] = useState(user?.shopName || '');
   const [ownerName, setOwnerName] = useState(user?.ownerName || '');
   const [phone, setPhone] = useState(user?.phone || '');
@@ -25,6 +47,8 @@ export const BusinessProfileScreen: React.FC = () => {
   const [zone, setZone] = useState(user?.zone || '');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
+  const [profileErr, setProfileErr] = useState('');
+  const [addrActionErr, setAddrActionErr] = useState('');
 
   const [addrModal, setAddrModal] = useState(false);
   const [editingAddr, setEditingAddr] = useState<SavedAddress | null>(null);
@@ -37,31 +61,52 @@ export const BusinessProfileScreen: React.FC = () => {
   const [stateName, setStateName] = useState('Maharashtra');
   const [pincode, setPincode] = useState('');
   const [savingAddr, setSavingAddr] = useState(false);
+  const [addrError, setAddrError] = useState('');
 
   const addresses = user?.addresses || [];
+  const hasValidGstin = GSTIN_RE.test((user?.gstin || '').trim().toUpperCase());
 
   const handleSaveProfile = async () => {
     if (!token) return;
-    setSavingProfile(true);
     setProfileMsg('');
+    setProfileErr('');
+    if (shopName.trim().length < 2 || ownerName.trim().length < 2) {
+      setProfileErr('Business Name and Owner Name must be at least 2 characters.');
+      return;
+    }
+    const phoneCheck = validatePhone10(phone);
+    if (phoneCheck.error) {
+      setProfileErr(phoneCheck.error);
+      return;
+    }
+    const cleanGstin = gstin.trim().toUpperCase();
+    if (cleanGstin && !GSTIN_RE.test(cleanGstin)) {
+      setProfileErr(
+        'Invalid GSTIN format. Must be 15 alphanumeric characters (e.g. 27AABCU9603R1ZM), or leave blank.'
+      );
+      return;
+    }
+
+    setSavingProfile(true);
     try {
       const res = await api.updateProfile(token, {
-        shopName,
-        ownerName,
-        phone,
-        gstin,
-        zone,
+        shopName: shopName.trim(),
+        ownerName: ownerName.trim(),
+        phone: phoneCheck.value,
+        gstin: cleanGstin,
+        zone: zone.trim(),
       });
       setUserDirect(res.user);
       setProfileMsg('Business profile & GST details saved.');
     } catch (e: any) {
-      setProfileMsg(e.message || 'Update failed');
+      setProfileErr(e.message || 'Update failed');
     } finally {
       setSavingProfile(false);
     }
   };
 
   const openAddrModal = (addr?: SavedAddress) => {
+    setAddrError('');
     if (addr) {
       setEditingAddr(addr);
       setLabel(addr.label);
@@ -87,16 +132,36 @@ export const BusinessProfileScreen: React.FC = () => {
   };
 
   const handleSaveAddress = async () => {
-    if (!token || !line1.trim() || !city.trim() || !pincode.trim()) return;
+    if (!token) return;
+    setAddrError('');
+    if (!line1.trim() || !city.trim() || !pincode.trim()) {
+      setAddrError('Please fill Address Line 1, City, and 6-digit Pincode.');
+      return;
+    }
+    const phoneCheck = validatePhone10(addrPhone.trim() || user?.phone || '');
+    if (phoneCheck.error) {
+      setAddrError(phoneCheck.error);
+      return;
+    }
+    const cleanCity = city.trim();
+    if (cleanCity.length < 2 || !/[a-zA-Z]/.test(cleanCity) || /\d/.test(cleanCity)) {
+      setAddrError('City must contain valid letters only (no numbers).');
+      return;
+    }
+    if (!/^\d{6}$/.test(pincode.trim())) {
+      setAddrError('Pincode must be exactly 6 numeric digits.');
+      return;
+    }
+
     setSavingAddr(true);
     try {
       const payload = {
         label: label.trim() || `Address ${addresses.length + 1}`,
         contactName: contactName.trim() || user?.ownerName,
-        phone: addrPhone.trim() || user?.phone,
+        phone: phoneCheck.value,
         line1: line1.trim(),
         line2: line2.trim(),
-        city: city.trim(),
+        city: cleanCity,
         state: stateName.trim(),
         pincode: pincode.trim(),
       };
@@ -105,6 +170,9 @@ export const BusinessProfileScreen: React.FC = () => {
         : await api.addAddress(token, payload);
       setUserDirect(res.user);
       setAddrModal(false);
+      setAddrError('');
+    } catch (e: any) {
+      setAddrError(e.message || 'Failed to save address.');
     } finally {
       setSavingAddr(false);
     }
@@ -112,14 +180,30 @@ export const BusinessProfileScreen: React.FC = () => {
 
   const handleSetDefault = async (addrId: string) => {
     if (!token) return;
-    const res = await api.updateAddress(token, addrId, { isDefault: true });
-    setUserDirect(res.user);
+    setAddrActionErr('');
+    try {
+      const res = await api.updateAddress(token, addrId, { isDefault: true });
+      setUserDirect(res.user);
+    } catch (e: any) {
+      const msg = e.message || 'Could not update default shipping address.';
+      setAddrActionErr(msg);
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert('Address Update Failed', msg);
+    }
   };
 
   const handleDeleteAddress = async (addrId: string) => {
     if (!token) return;
-    const res = await api.deleteAddress(token, addrId);
-    setUserDirect(res.user);
+    setAddrActionErr('');
+    try {
+      const res = await api.deleteAddress(token, addrId);
+      setUserDirect(res.user);
+    } catch (e: any) {
+      const msg = e.message || 'Could not remove shipping address.';
+      setAddrActionErr(msg);
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert('Address Delete Failed', msg);
+    }
   };
 
   return (
@@ -131,8 +215,20 @@ export const BusinessProfileScreen: React.FC = () => {
               <Text style={styles.cardTitle}>Business & GST Details</Text>
               <Text style={styles.cardSub}>Used on tax invoices & dispatch labels</Text>
             </View>
-            <View style={styles.gstPill}>
-              <Text style={styles.gstPillText}>VERIFIED TRADE</Text>
+            <View
+              style={[
+                styles.gstPill,
+                !hasValidGstin && { backgroundColor: COLORS.surfaceMuted },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.gstPillText,
+                  !hasValidGstin && { color: COLORS.inkMuted },
+                ]}
+              >
+                {hasValidGstin ? 'VERIFIED TRADE' : 'GST OPTIONAL'}
+              </Text>
             </View>
           </View>
 
@@ -166,6 +262,9 @@ export const BusinessProfileScreen: React.FC = () => {
           <Text style={styles.label}>Trade Zone / Locality</Text>
           <TextInput style={styles.input} value={zone} onChangeText={setZone} />
 
+          {profileErr ? (
+            <Text style={[styles.msgText, { color: COLORS.crimson }]}>{profileErr}</Text>
+          ) : null}
           {profileMsg ? <Text style={styles.msgText}>{profileMsg}</Text> : null}
 
           <ScaleButton
@@ -195,6 +294,21 @@ export const BusinessProfileScreen: React.FC = () => {
               <Text style={styles.addBtnText}>Add</Text>
             </TouchableOpacity>
           </View>
+
+          {addrActionErr ? (
+            <View
+              style={{
+                backgroundColor: COLORS.crimsonSoft,
+                borderRadius: RADIUS.sm,
+                padding: 10,
+                marginBottom: 8,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.crimson }}>
+                {addrActionErr}
+              </Text>
+            </View>
+          ) : null}
 
           {addresses.map((addr) => (
             <View key={addr.id} style={styles.addrBox}>
@@ -248,7 +362,64 @@ export const BusinessProfileScreen: React.FC = () => {
           <Ionicons name="log-out-outline" size={18} color={COLORS.crimson} />
           <Text style={styles.logoutText}>Sign Out of Retailer Account</Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.deleteLinkWrap}
+          onPress={() => {
+            setDeleteErr('');
+            setDeleteConfirmOpen(true);
+          }}
+        >
+          <Text style={styles.deleteLinkText}>Delete my Account</Text>
+        </TouchableOpacity>
       </ScrollView>
+
+      <Modal
+        visible={deleteConfirmOpen}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setDeleteConfirmOpen(false)}
+      >
+        <View style={styles.confirmBackdrop}>
+          <View style={styles.confirmBox}>
+            <Text style={styles.confirmTitle}>Delete Account Permanently?</Text>
+            <Text style={styles.confirmMsg}>
+              Warning: Deleting your retailer account will remove your profile, saved shipping
+              addresses, and order data entirely. This action cannot be undone.
+            </Text>
+            {deleteErr ? <Text style={styles.deleteErrText}>{deleteErr}</Text> : null}
+            <View style={styles.confirmActions}>
+              <TouchableOpacity
+                style={styles.confirmCancelBtn}
+                disabled={deletingAcc}
+                onPress={() => setDeleteConfirmOpen(false)}
+              >
+                <Text style={styles.confirmCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.confirmDeleteBtn}
+                disabled={deletingAcc}
+                onPress={async () => {
+                  setDeletingAcc(true);
+                  setDeleteErr('');
+                  try {
+                    await deleteMyAccount();
+                    setDeleteConfirmOpen(false);
+                  } catch (e: any) {
+                    setDeleteErr(e.message || 'Could not delete account');
+                  } finally {
+                    setDeletingAcc(false);
+                  }
+                }}
+              >
+                <Text style={styles.confirmDeleteText}>
+                  {deletingAcc ? 'Deleting...' : 'Delete Entirely'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={addrModal}
@@ -311,6 +482,9 @@ export const BusinessProfileScreen: React.FC = () => {
                 onChangeText={setPincode}
               />
             </View>
+            {addrError ? (
+              <Text style={[styles.deleteErrText, { marginTop: 2 }]}>{addrError}</Text>
+            ) : null}
             <ScaleButton
               style={styles.saveBtn}
               onPress={handleSaveAddress}
@@ -434,6 +608,48 @@ const styles = StyleSheet.create({
     borderColor: '#F3C7CC',
   },
   logoutText: { fontSize: 13.5, fontWeight: '800', color: COLORS.crimson },
+  deleteLinkWrap: { alignSelf: 'center', marginTop: 14, paddingVertical: 6, paddingHorizontal: 12 },
+  deleteLinkText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.inkMuted,
+    textDecorationLine: 'underline',
+  },
+  confirmBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(20,10,12,0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  confirmBox: {
+    width: '100%',
+    maxWidth: 400,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  confirmTitle: { fontSize: 16.5, fontWeight: '800', color: COLORS.crimson, marginBottom: 8 },
+  confirmMsg: { fontSize: 13, color: COLORS.inkSecondary, lineHeight: 19, marginBottom: 14 },
+  deleteErrText: { fontSize: 12, fontWeight: '700', color: COLORS.crimson, marginBottom: 10 },
+  confirmActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  confirmCancelBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  confirmCancelText: { fontSize: 13, fontWeight: '700', color: COLORS.inkSecondary },
+  confirmDeleteBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.crimson,
+  },
+  confirmDeleteText: { fontSize: 13, fontWeight: '800', color: COLORS.white },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(20,10,12,0.45)',

@@ -93,6 +93,12 @@ router.post('/', authenticate, requireRole('retailer'), async (req, res) => {
     const subtotal = orderItems.reduce((sum, i) => sum + i.lineSubtotal, 0);
     const gstAmount = 0; // All KBZ product prices are inclusive of GST
     const grandTotal = subtotal;
+
+    if (grandTotal > 50000) {
+      return res.status(400).json({
+        error: 'Single order value cannot exceed ₹50,000. Please reduce quantities or split into separate orders.',
+      });
+    }
     const totalStrips = orderItems.reduce((sum, i) => sum + (i.uom === 'strips' ? i.qty : 0), 0);
     const totalPieces = orderItems.reduce((sum, i) => sum + (i.uom === 'pieces' ? i.qty : 0), 0);
     const totalPackets = orderItems.reduce((sum, i) => sum + i.totalPackets, 0);
