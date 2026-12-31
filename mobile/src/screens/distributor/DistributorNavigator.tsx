@@ -6,6 +6,7 @@ import { COLORS, RADIUS } from '../../theme/tokens';
 import { useApp } from '../../context/AppContext';
 import { KbzHeader } from '../../components/LuxuryUI';
 import { NotificationsModal } from '../NotificationsModal';
+import { ContactUsModal } from '../ContactUsModal';
 import { DistributorOrdersScreen } from './DistributorOrdersScreen';
 import { AssignedRetailersScreen } from './AssignedRetailersScreen';
 import { DistributorReportsScreen } from './DistributorReportsScreen';
@@ -17,6 +18,7 @@ export const DistributorNavigator: React.FC = () => {
   const [tab, setTab] = useState<DistTab>('orders');
   const [selectedRetailerId, setSelectedRetailerId] = useState('');
   const [showNotifs, setShowNotifs] = useState(false);
+  const [showContact, setShowContact] = useState(false);
 
   const tabs: Array<{ key: DistTab; label: string; icon: string; badge?: number }> = [
     { key: 'orders', label: 'Orders', icon: 'cube-outline', badge: unreadCount },
@@ -30,6 +32,7 @@ export const DistributorNavigator: React.FC = () => {
         roleLabel="DISTRIBUTOR"
         subtitle={`${user?.shopName || 'Distributor'} • ${user?.zone || 'Zone'}`}
         unreadCount={unreadCount}
+        onPressContact={() => setShowContact(true)}
         onPressBell={() => setShowNotifs(true)}
       />
 
@@ -81,6 +84,7 @@ export const DistributorNavigator: React.FC = () => {
       </View>
 
       <NotificationsModal visible={showNotifs} onClose={() => setShowNotifs(false)} />
+      <ContactUsModal visible={showContact} onClose={() => setShowContact(false)} />
     </SafeAreaView>
   );
 };

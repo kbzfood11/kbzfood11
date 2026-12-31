@@ -6,6 +6,7 @@ import { COLORS, RADIUS } from '../../theme/tokens';
 import { useApp } from '../../context/AppContext';
 import { KbzHeader } from '../../components/LuxuryUI';
 import { NotificationsModal } from '../NotificationsModal';
+import { ContactUsModal } from '../ContactUsModal';
 import { CatalogScreen } from './CatalogScreen';
 import { CartCheckoutScreen } from './CartCheckoutScreen';
 import { RetailerOrdersScreen } from './RetailerOrdersScreen';
@@ -17,6 +18,7 @@ export const RetailerNavigator: React.FC = () => {
   const { user, unreadCount, cartSummary } = useApp();
   const [tab, setTab] = useState<RetailerTab>('catalog');
   const [showNotifs, setShowNotifs] = useState(false);
+  const [showContact, setShowContact] = useState(false);
 
   const tabs: Array<{ key: RetailerTab; label: string; icon: string; badge?: number }> = [
     { key: 'catalog', label: 'SKUs', icon: 'grid-outline' },
@@ -31,6 +33,7 @@ export const RetailerNavigator: React.FC = () => {
         roleLabel="RETAILER"
         subtitle={`${user?.shopName || 'Retail Partner'} • ${user?.zone || 'Trade'}`}
         unreadCount={unreadCount}
+        onPressContact={() => setShowContact(true)}
         onPressBell={() => setShowNotifs(true)}
       />
 
@@ -75,6 +78,7 @@ export const RetailerNavigator: React.FC = () => {
       </View>
 
       <NotificationsModal visible={showNotifs} onClose={() => setShowNotifs(false)} />
+      <ContactUsModal visible={showContact} onClose={() => setShowContact(false)} />
     </SafeAreaView>
   );
 };

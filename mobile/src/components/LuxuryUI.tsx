@@ -229,8 +229,9 @@ export const KbzHeader: React.FC<{
   roleLabel: string;
   unreadCount?: number;
   onPressBell?: () => void;
+  onPressContact?: () => void;
   rightAction?: React.ReactNode;
-}> = ({ subtitle, roleLabel, unreadCount = 0, onPressBell, rightAction }) => {
+}> = ({ subtitle, roleLabel, unreadCount = 0, onPressBell, onPressContact, rightAction }) => {
   return (
     <View style={styles.headerContainer}>
       <View style={styles.headerLeft}>
@@ -251,6 +252,16 @@ export const KbzHeader: React.FC<{
       </View>
       <View style={styles.headerRight}>
         {rightAction}
+        {onPressContact && (
+          <TouchableOpacity
+            style={styles.bellBtn}
+            onPress={onPressContact}
+            activeOpacity={0.75}
+            accessibilityLabel="Contact Us"
+          >
+            <Ionicons name="call-outline" size={20} color={COLORS.maroon} />
+          </TouchableOpacity>
+        )}
         {onPressBell && (
           <TouchableOpacity style={styles.bellBtn} onPress={onPressBell} activeOpacity={0.75}>
             <Ionicons name="notifications-outline" size={21} color={COLORS.maroon} />
